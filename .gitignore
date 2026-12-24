@@ -1,0 +1,4 @@
+# Test binaries from `go test -c` and profiles or coverage from `go test`.
+*.test
+*.out
+*.prof

@@ -1,0 +1,56 @@
+package catalog
+
+import (
+	"time"
+
+	painless "github.com/Samarthegde/go-painless"
+)
+
+// Models lists the app's models for manage.go, so it stays the same while
+// the models change.
+func Models() []any { return []any{Category{}, Item{}, Product{}, Tag{}} }
+
+type Category struct {
+	painless.Model
+	Name   string                        `painless:"max_length=100,unique"`
+	Parent painless.ForeignKey[Category] `painless:"null,on_delete=set_null"`
+}
+
+// Code becomes unique.
+type Item struct {
+	painless.Model
+	Code string `painless:"max_length=20,unique"`
+}
+
+// Label becomes nullable, and the table is renamed.
+type Tag struct {
+	painless.Model
+	Label *string `painless:"max_length=50"`
+}
+
+func (Tag) Meta() painless.Meta { return painless.Meta{Table: "catalog_tags"} }
+
+// Name is renamed to Title, Quantity is added without a default, Legacy is
+// removed, Price gets a new default, Note a longer max_length, Tags is added,
+// and so are an index and a unique_together set.
+type Product struct {
+	painless.Model
+	Title     string                        `painless:"max_length=100"`
+	Body      string                        `painless:"text"`
+	Price     float64                       `painless:"default=9.5"`
+	Note      *string                       `painless:"max_length=500"`
+	Quantity  int
+	CreatedAt time.Time                     `painless:"auto_now_add"`
+	Category  painless.ForeignKey[Category] `painless:"on_delete=protect"`
+	Tags      painless.ManyToMany[Tag]
+}
+
+func (Product) Meta() painless.Meta {
+	return painless.Meta{
+		Indexes: []painless.Index{
+			{Name: "product_cat_created_idx", Fields: []string{"category", "-created_at"}},
+			{Name: "product_price_idx", Fields: []string{"price"}},
+		},
+		UniqueTogether: [][]string{{"category", "title"}, {"title", "price"}},
+	}
+}

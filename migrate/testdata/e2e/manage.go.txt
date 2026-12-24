@@ -1,0 +1,15 @@
+package main
+
+import (
+	painless "github.com/Samarthegde/go-painless"
+
+	"example.com/shop/blog"
+	"example.com/shop/catalog"
+)
+
+func main() {
+	painless.Manage(
+		painless.App("catalog", catalog.Models()...),
+		painless.App("blog", blog.Author{}),
+	)
+}

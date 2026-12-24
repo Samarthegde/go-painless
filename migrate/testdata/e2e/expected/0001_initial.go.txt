@@ -1,0 +1,52 @@
+// Written by go-painless makemigrations. Review it before running migrate; you may edit it.
+
+package migrations
+
+import "github.com/Samarthegde/go-painless/migrate"
+
+func init() {
+	migrate.Register("catalog", migrate.Migration{
+		Name: "0001_initial",
+		Operations: []migrate.Operation{
+			migrate.CreateModel{
+				Name: "Category",
+				Fields: []migrate.Field{
+					{Name: "id", Type: migrate.Auto},
+					{Name: "name", Type: migrate.Varchar, MaxLength: 100, Unique: true},
+					{Name: "parent", Type: migrate.ForeignKey, Null: true, Index: true, To: "catalog.Category", OnDelete: migrate.SetNull},
+				},
+			},
+			migrate.CreateModel{
+				Name: "Item",
+				Fields: []migrate.Field{
+					{Name: "id", Type: migrate.Auto},
+					{Name: "code", Type: migrate.Varchar, MaxLength: 20},
+				},
+			},
+			migrate.CreateModel{
+				Name: "Product",
+				Fields: []migrate.Field{
+					{Name: "id", Type: migrate.Auto},
+					{Name: "name", Type: migrate.Varchar, MaxLength: 100},
+					{Name: "body", Type: migrate.Text},
+					{Name: "price", Type: migrate.Double, Default: 0},
+					{Name: "note", Type: migrate.Varchar, MaxLength: 200, Null: true},
+					{Name: "legacy", Type: migrate.Varchar, MaxLength: 10, Default: "x"},
+					{Name: "created_at", Type: migrate.Timestamp},
+					{Name: "category", Type: migrate.ForeignKey, Index: true, To: "catalog.Category", OnDelete: migrate.Protect},
+				},
+				Indexes: []migrate.Index{
+					{Name: "product_cat_created_idx", Fields: []string{"category", "-created_at"}},
+				},
+				UniqueTogether: [][]string{{"category", "name"}},
+			},
+			migrate.CreateModel{
+				Name: "Tag",
+				Fields: []migrate.Field{
+					{Name: "id", Type: migrate.Auto},
+					{Name: "label", Type: migrate.Varchar, MaxLength: 50},
+				},
+			},
+		},
+	})
+}

@@ -1,0 +1,8 @@
+package blog
+
+import painless "github.com/Samarthegde/go-painless"
+
+type Author struct {
+	painless.Model
+	Name string `painless:"max_length=100"`
+}

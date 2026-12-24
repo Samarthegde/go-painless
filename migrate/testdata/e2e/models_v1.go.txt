@@ -1,0 +1,45 @@
+package catalog
+
+import (
+	"time"
+
+	painless "github.com/Samarthegde/go-painless"
+)
+
+// Models lists the app's models for manage.go, so it stays the same while
+// the models change.
+func Models() []any { return []any{Category{}, Item{}, Product{}, Tag{}} }
+
+type Category struct {
+	painless.Model
+	Name   string                        `painless:"max_length=100,unique"`
+	Parent painless.ForeignKey[Category] `painless:"null,on_delete=set_null"`
+}
+
+type Item struct {
+	painless.Model
+	Code string `painless:"max_length=20"`
+}
+
+type Tag struct {
+	painless.Model
+	Label string `painless:"max_length=50"`
+}
+
+type Product struct {
+	painless.Model
+	Name      string                        `painless:"max_length=100"`
+	Body      string                        `painless:"text"`
+	Price     float64                       `painless:"default=0"`
+	Note      *string                       `painless:"max_length=200"`
+	Legacy    string                        `painless:"max_length=10,default=x"`
+	CreatedAt time.Time                     `painless:"auto_now_add"`
+	Category  painless.ForeignKey[Category] `painless:"on_delete=protect"`
+}
+
+func (Product) Meta() painless.Meta {
+	return painless.Meta{
+		Indexes:        []painless.Index{{Name: "product_cat_created_idx", Fields: []string{"category", "-created_at"}}},
+		UniqueTogether: [][]string{{"category", "name"}},
+	}
+}

@@ -1,0 +1,22 @@
+// Written by go-painless makemigrations. Review it before running migrate; you may edit it.
+
+package migrations
+
+import "github.com/Samarthegde/go-painless/migrate"
+
+func init() {
+	migrate.Register("catalog", migrate.Migration{
+		Name: "0003_x",
+		Dependencies: []migrate.Dep{
+			{App: "catalog", Name: "0002_alter_tag_table_rename_name_product_title_and_more"},
+			{App: "blog", Name: "0001_initial"},
+		},
+		Operations: []migrate.Operation{
+			migrate.RenameModel{OldName: "Item", NewName: "Box"},
+			migrate.RemoveIndex{Model: "Product", Name: "product_price_idx"},
+			migrate.RemoveField{Model: "Product", Name: "tags"},
+			migrate.AddField{Model: "Product", Field: migrate.Field{Name: "author", Type: migrate.ForeignKey, Null: true, Index: true, To: "blog.Author", OnDelete: migrate.SetNull}},
+			migrate.DeleteModel{Name: "Tag"},
+		},
+	})
+}

@@ -1,0 +1,45 @@
+package catalog
+
+import (
+	"time"
+
+	painless "github.com/Samarthegde/go-painless"
+
+	"example.com/shop/blog"
+)
+
+// Models lists the app's models for manage.go, so it stays the same while
+// the models change.
+func Models() []any { return []any{Box{}, Category{}, Product{}} }
+
+type Category struct {
+	painless.Model
+	Name   string                        `painless:"max_length=100,unique"`
+	Parent painless.ForeignKey[Category] `painless:"null,on_delete=set_null"`
+}
+
+// Box is Item renamed. Tag is deleted.
+type Box struct {
+	painless.Model
+	Code string `painless:"max_length=20,unique"`
+}
+
+// Tags and the price index are removed, and Author points into the blog app.
+type Product struct {
+	painless.Model
+	Title     string                         `painless:"max_length=100"`
+	Body      string                         `painless:"text"`
+	Price     float64                        `painless:"default=9.5"`
+	Note      *string                        `painless:"max_length=500"`
+	Quantity  int
+	CreatedAt time.Time                      `painless:"auto_now_add"`
+	Category  painless.ForeignKey[Category]  `painless:"on_delete=protect"`
+	Author    painless.ForeignKey[blog.Author] `painless:"null,on_delete=set_null"`
+}
+
+func (Product) Meta() painless.Meta {
+	return painless.Meta{
+		Indexes:        []painless.Index{{Name: "product_cat_created_idx", Fields: []string{"category", "-created_at"}}},
+		UniqueTogether: [][]string{{"category", "title"}, {"title", "price"}},
+	}
+}
