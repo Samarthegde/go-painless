@@ -1,6 +1,6 @@
 # Tasks
 
-Status: Building
+Status: Building (spec revised for DRF's terms and accepted again on 2026-12-30)
 
 ## Tasks
 
@@ -20,26 +20,50 @@ Status: Building
 - [x] T5: create, update, partial_update and destroy, each in one `painless.Atomic`; unique and unique_together checks before saving plus `IntegrityError` races mapped to the same 400; 409 for protected rows; 500 for panics and plain errors (AC2, AC4, AC5)
   - Files: rest/viewset.go, rest/validate.go, rest/errors.go, rest/router.go, rest/write_test.go, rest/errors_test.go, rest/context.go, rest/router_test.go, rest/validate_test.go
 
-### Phase 3: Viewsets and serializers customise like DRF's class-based views
+### Phase 3: Viewsets and serializers read like DRF
+
+T6 and T7 built the first style (`Meta()` methods, `*rest.Context`, returned errors). The user
+tried it on 2026-12-30 and chose DRF's terms instead (D3, D8); T13 and T14 rework it, keeping
+every case their tests covered.
 
 - [x] T6: Class-style wiring: `Register` takes a pointer, finds hook methods, wires the embedded type back so defaults call overrides and `v.ModelViewSet.X` is `super()`; serializer `Validate` and `Validate<Field>`; startup checks for wrong signatures, likely misspellings and unknown `Meta` names, all reported at once by `Handler()` (AC2, AC3, AC6)
   - Files: rest/hooks.go, rest/viewset.go, rest/serializer.go, rest/router.go, rest/hooks_test.go, rest/checks_test.go, rest/validate.go
 - [x] T7: `GetObject`, detail and list actions with `rest.Response`, hand-written `rest.Serializer[T]`, and inline options (`rest.Resource[T]`, `rest.Allow`, `rest.Filter`, `rest.Search`, `rest.Sort`, options on `Register` overriding `Meta()`) (AC6, AC7, AC8)
   - Files: rest/viewset.go, rest/router.go, rest/resource.go, rest/serializer.go, rest/hooks.go, rest/errors.go, rest/actions_test.go, rest/custom_test.go, rest/resource_test.go, rest/router_test.go
+- [ ] T13: `*rest.Request` replaces `*rest.Context` (embeds `*http.Request`; `Data`, `QueryParams`, `DB`, `Action`, `Kwargs`, `Decode`), and errors are raised: `rest.Raise`, `Check`, `Must`, `Save`, `Delete`, recovered by the router; hooks lose their error results, `GetObject` raises its 404, `rest.QuerySet[T]` alias, `rest.Serializer[T]` with `ToRepresentation(r, obj) any` and `ToInternal(r, obj)`; every existing test moved to the new signatures (AC2, AC5, AC6, AC7)
+  - Files: rest/context.go, rest/request.go, rest/raise.go, rest/raise_test.go, rest/errors.go, rest/viewset.go, rest/hooks.go, rest/serializer.go, rest/validate.go, rest/fields.go, rest/router.go, rest/resource.go, rest/serializer_test.go, rest/validate_test.go, rest/write_test.go, rest/hooks_test.go, rest/checks_test.go, rest/actions_test.go, rest/custom_test.go, rest/resource_test.go, rest/router_test.go, rest/errors_test.go
+- [ ] T14: `class Meta` as struct tags (`fields`, `exclude`, `read_only_fields`, `write_only_fields`; `lookup_field`, `http_method_names`, and the filter tags `filterset_fields`, `search_fields`, `ordering_fields`, `ordering`, checked here and used in phase 6) with unknown-key checks; the `SerializerClass` field; actions declared with `_ rest.Action` tags; `rest.Resource[T](rest.Allow(...))` and `Allow` on `Register` only, removing `Filter`, `Search`, `Sort` and the `Meta()` methods (AC1, AC3, AC6, AC8)
+  - Files: rest/tags.go, rest/tags_test.go, rest/serializer.go, rest/viewset.go, rest/resource.go, rest/hooks.go, rest/router.go, rest/serializer_test.go, rest/write_test.go, rest/hooks_test.go, rest/checks_test.go, rest/actions_test.go, rest/custom_test.go, rest/resource_test.go, rest/router_test.go, rest/validate_test.go
 
-### Phase 4: Lists paginate, filter, search and sort
+### Phase 4: A Django project layout with runserver and startapp
+
+- [ ] T15: `painless.Manage` accepts commands as well as apps (a `Command` type; `help` lists them), so packages built on the ORM can add their own (AC12)
+  - Files: manage.go, manage_test.go
+- [ ] T16: `rest.URLPatterns`, `rest.Include` with one router and API root per prefix, and `URLPatterns.Handler(db, settings)` (AC12)
+  - Files: rest/urls.go, rest/urls_test.go, rest/router.go
+- [ ] T17: `rest.Commands(urls, settings)`: `runserver [addr]` (Django's system-check and startup lines, the unapplied-migrations warning, port-in-use error) and `startapp <name>` (four starter files that compile, Django's refusals) (AC12)
+  - Files: rest/commands.go, rest/commands_test.go
+
+### Phase 5: Dates and declared fields
+
+- [ ] T18: `painless.Date` in the ORM: the schema type (`date` column, `default=`, `auto_now`, `auto_now_add`, pointers), saving and scanning through pgx, the comparison lookups, `ParseDate` and `String`, and migrations (autodetector, writer, `sqlmigrate`) (AC14)
+  - Files: date.go, date_test.go, schema/types.go, schema/model.go, schema/model_test.go, save.go, scan.go, lookups.go, lookups_test.go, testmodels_test.go, migrate/operations.go, migrate/writer.go, migrate/autodetector_test.go, migrate/writer_test.go
+- [ ] T19: DRF's `DateField` for `painless.Date` model fields (output, input, `Date has wrong format...`), and read-only declared fields (`rest.CharField`, `IntegerField`, `FloatField`, `BooleanField`, `DateTimeField`, `DateField`, `PrimaryKeyRelatedField`) with `source` through foreign keys, `name`, the `fields`-list check, and `SelectRelated` for lists (AC1, AC3, AC13)
+  - Files: rest/fields.go, rest/declared.go, rest/declared_test.go, rest/serializer.go, rest/viewset.go, rest/validate.go, rest/testmodels_test.go, rest/serializer_test.go, rest/validate_test.go
+
+### Phase 6: Lists paginate, filter, search and sort, as the viewset declares
 
 - [ ] T8: Minimal `Q` objects in the ORM: `Q`, `And`, `Or`, `Not`, `QuerySet.Where`, built on the existing lookups with values as parameters (AC10)
   - Files: q.go, q_test.go, queryset.go, sqlbuild.go, lookups.go
-- [ ] T9: `PageNumberPagination` and `LimitOffsetPagination` with DRF's envelope, links and parameter handling (AC9)
-  - Files: rest/pagination.go, rest/viewset.go, rest/router.go, rest/pagination_test.go
-- [ ] T10: `FieldFilter`, `SearchFilter` (DRF's term splitting, AND of ORs through `Q`) and `OrderingFilter`, with their startup checks (AC10)
-  - Files: rest/filters.go, rest/viewset.go, rest/hooks.go, rest/filters_test.go
+- [ ] T9: `PageNumberPagination` and `LimitOffsetPagination` with DRF's envelope, links and parameter handling; `Settings.DefaultPaginationClass` and the viewset's `PaginationClass` field with its tags (AC9)
+  - Files: rest/pagination.go, rest/viewset.go, rest/router.go, rest/tags.go, rest/pagination_test.go
+- [ ] T10: `DjangoFilterBackend`, `SearchFilter` (DRF's term splitting, AND of ORs through `Q`) and `OrderingFilter`, reading the viewset's filter tags; `Settings.DefaultFilterBackends` and the viewset's `FilterBackends` field; the `ordering` tag ordering lists (AC10)
+  - Files: rest/filters.go, rest/viewset.go, rest/tags.go, rest/filters_test.go
 
-### Phase 5: The example shop serves an API, and the docs explain it
+### Phase 7: The example shop serves an API, and the docs explain it
 
-- [ ] T11: The example shop's API (`examples/shop/api`, `examples/shop/cmd/api`) with a smoke test, and the README's API quick start, DRF → go-painless table and differences from DRF (AC11)
-  - Files: examples/shop/api/api.go, examples/shop/cmd/api/main.go, examples/shop/api_test.go, README.md
+- [ ] T11: The example shop in Django's layout (`catalog/serializers.go`, `views.go`, `urls.go`; the project's `urls.go` and `settings.go`; `rest.Commands` in its manage.go) with a smoke test, and the README's quick start (`startapp` to `runserver`), DRF → go-painless table and differences from DRF (AC11)
+  - Files: examples/shop/catalog/models.go, examples/shop/catalog/serializers.go, examples/shop/catalog/views.go, examples/shop/catalog/urls.go, examples/shop/urls.go, examples/shop/settings.go, examples/shop/cmd/manage/main.go, examples/shop/api_test.go, README.md
 - [ ] T12: AGENTS.md lists the `rest` package and the new commands that were actually run (AC11)
   - Files: AGENTS.md
 
@@ -56,10 +80,15 @@ Status: Building
 - [ ] AC9:
 - [ ] AC10:
 - [ ] AC11:
+- [ ] AC12:
+- [ ] AC13:
+- [ ] AC14:
 
 ## Not checked by you
 
 None yet. One line per check you skipped, such as by saying continue without trying it.
+(Phases 1 and 2 were tried by you. Phase 3's first style was tried by you on 2026-12-30 and
+rejected as reading like Go; its rework is not tried yet.)
 
 ## Explained by you
 

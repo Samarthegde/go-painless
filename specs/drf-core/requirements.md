@@ -5,14 +5,27 @@
 - **Kind:** MVP
 - **Delivery:** In phases. The user tries the result after each phase:
   1. A read-only API works: the `rest` package, `ModelSerializer` output, `ModelViewSet` list and
-     retrieve, the router and API root, DRF-shaped 404/405 errors.
+     retrieve, the router and API root, DRF-shaped 404/405 errors. (Done.)
   2. Writes and validation: create, update, partial update, destroy; DRF's validation messages
-     from the model's `painless` tags; unique checks; one transaction per write.
-  3. Customising like DRF's class-based views: overridden methods (`GetQueryset`, `Perform*`,
-     `Validate*`), startup checks for misspelled overrides, extra actions, custom serializers,
-     inline `rest.Resource` options.
-  4. Pagination, filtering, search and ordering, with minimal `Q` objects added to the ORM.
-  5. The example shop gets an API, the README gets a DRF → go-painless table, AGENTS.md is updated.
+     from the model's `painless` tags; unique checks; one transaction per write. (Done.)
+  3. Customising like DRF's class-based views, in DRF's own terms: `class Meta` as a struct tag,
+     a `SerializerClass` field, hooks that take a `*rest.Request` and raise errors, `@action` as a
+     declaration in the class body, startup checks for misspelled hooks and tags, custom
+     serializers, inline `rest.Resource`. (First built with `Meta()` methods, `*rest.Context` and
+     returned errors; the user tried it on 2026-12-30, found it read like Go rather than DRF,
+     and chose this style instead.)
+  4. A Django project layout: each app's `serializers.go`, `views.go` and `urls.go`, the
+     project's `urls.go` with `rest.Include`, and `runserver` and `startapp` in manage.go.
+  5. Dates and declared fields: a `painless.Date` type in the ORM and DRF's `DateField`, and
+     read-only declared serializer fields whose `source` follows foreign keys
+     (`source:"assets.asset_number"`).
+  6. Pagination, filtering, search and ordering, configured on the viewset as in DRF
+     (`filter_backends`, `filterset_fields`, `search_fields`, `ordering`), with minimal `Q`
+     objects added to the ORM.
+  7. The example shop gets an API in this layout, the README gets a DRF → go-painless table,
+     AGENTS.md is updated.
+
+  Authentication and permissions are the next spec, planned right after this one.
 
 ## Why
 
@@ -33,9 +46,11 @@ handling. A code generator that writes these APIs from models comes later, as it
 
 - A CRUD endpoint with validation, pagination, filtering, search and ordering takes one model,
   a few lines of viewset, and one `router.Register` call.
-- It feels like DRF's class-based views: embed `rest.ModelViewSet[T]` or
-  `rest.ModelSerializer[T]`, put settings in `Meta()`, override methods by name, and call the
-  embedded type for `super()`.
+- It reads like DRF: a serializer and a viewset class per model, `class Meta` options as a
+  struct tag with DRF's names, `serializer_class` as a field, methods overridden by name, the
+  embedded type for `super()`, and errors raised rather than returned.
+- A project is laid out like a Django project: each app has `models.go`, `serializers.go`,
+  `views.go` and `urls.go`, and `go run ./cmd/manage runserver` serves it.
 - JSON requests and responses match DRF 3.18's status codes, shapes and messages for the cases in
   [tests.md](tests.md), so a DRF frontend works unchanged.
 - Everything is standard `net/http`: the router is an `http.Handler`, with no new dependency.
@@ -44,96 +59,212 @@ handling. A code generator that writes these APIs from models comes later, as it
 
 Deferred to later specs, so nothing is lost:
 
-- Authentication, permissions, throttling, a User model and tokens. Users wrap the handler in
-  their own middleware; hooks can read values it puts in `c.Request.Context()`.
+- Authentication, permissions, throttling, a User model and tokens: the next spec, planned right
+  after this one (`authentication_classes`, `permission_classes`, `TokenAuthentication`, DRF's
+  401/403 bodies). Until then users wrap the handler in their own middleware, and hooks read
+  what it puts in `r.Context()`.
 - OpenAPI/Swagger, the browsable HTML API, the OPTIONS metadata response, versioning, content
   negotiation (JSON only: no forms, multipart or XML), translations.
-- Nested serializers (`depth`, writable nested), `HyperlinkedModelSerializer`,
-  `SerializerMethodField`, dotted `source`, reverse relations in serializers.
+- Nested serializers (`depth`, writable nested), writable declared fields and writable dotted
+  `source`, `HyperlinkedModelSerializer` (and with it the serializer Meta's `lookup_field` and
+  `extra_kwargs` for `url`), `SerializerMethodField`, reverse relations in serializers.
 - django-filter lookups in query parameters (`?price__gte=10`), filtering across relations,
   SearchFilter prefixes (`^`, `=`, `@`, `$`), CursorPagination.
 - `GenericViewSet` with composable mixins and `APIView`: a plain `http.HandlerFunc` covers that.
 - An adapter package for gin, chi or echo. They mount an `http.Handler` in one line, which the
   README shows.
-- Field types beyond what orm-core supports.
+- Field types beyond what orm-core supports, and `painless.Date`.
 - In the ORM: `Q` objects beyond `Q`, `And`, `Or`, `Not` and `Where` (no `F`, no Q inside
   `Exclude`, no lookups across relations).
-- The code generator (go-painless-mvp).
+- The code generator (go-painless-mvp). `startapp` only writes empty starter files.
+- Options one per line (blank `_ rest.Attr` fields in a viewset, a `Meta struct { ... }` block
+  in a serializer, a repeated key continuing a list) in place of the one-line tag: to revisit
+  once the user has used the one-line tags (2026-12-30). A multi-line tag itself is out, since
+  `go vet` and gopls reject newlines in struct tags.
 
 ## How it works
 
-**What a user writes** (in the example shop, `examples/shop/api/api.go`):
+**What a user writes**, in Django's layout (the example shop, `examples/shop/`):
 
 ```go
+// catalog/models.go
+type Product struct {
+    painless.Model
+    Title     string                        `painless:"max_length=200,unique"`
+    Body      string                        `painless:"text,blank"`
+    InStock   bool                          `painless:"default=true"`
+    ListedOn  painless.Date                 `painless:"auto_now_add"` // models.DateField
+    CreatedAt time.Time                     `painless:"auto_now_add"`
+    Category  painless.ForeignKey[Category] `painless:"on_delete=protect"`
+}
+
+// catalog/serializers.go
 type ProductSerializer struct {
-    rest.ModelSerializer[catalog.Product]
+    rest.ModelSerializer[Product] `fields:"__all__" read_only_fields:"in_stock"`
+
+    // category_name = serializers.CharField(source="category.name", read_only=True)
+    CategoryName rest.CharField `source:"category.name" read_only:"true"`
 }
 
-func (ProductSerializer) Meta() rest.SerializerMeta {
-    return rest.SerializerMeta{Fields: rest.AllFields, ReadOnlyFields: []string{"in_stock"}}
-}
-
-// validate_title: return the value to store, or rest.ValidationError(...)
-func (ProductSerializer) ValidateTitle(c *rest.Context, title string) (string, error) { ... }
-
-// validate: check the whole object
-func (ProductSerializer) Validate(c *rest.Context, p *catalog.Product) error { ... }
-
-type ProductViewSet struct {
-    rest.ModelViewSet[catalog.Product]
-}
-
-func (v *ProductViewSet) Meta() rest.Meta {
-    return rest.Meta{
-        Serializer:     &ProductSerializer{},
-        FilterFields:   []string{"category", "in_stock"},
-        SearchFields:   []string{"title", "body"},
-        OrderingFields: []string{"price", "created_at"},
-        Actions:        []rest.Action{{Name: "publish", Detail: true, Methods: []string{"POST"}, Handler: v.Publish}},
+// validate_title: return the value to store, or raise a validation error.
+func (s *ProductSerializer) ValidateTitle(r *rest.Request, title string) string {
+    if title == strings.ToUpper(title) {
+        rest.Raise(rest.ValidationError("No shouting."))
     }
+    return title
 }
 
-func (v *ProductViewSet) GetQueryset(c *rest.Context) *painless.QuerySet[catalog.Product] {
-    return v.ModelViewSet.GetQueryset(c).Filter("in_stock", true) // super().get_queryset()
+// validate: check the whole object.
+func (s *ProductSerializer) Validate(r *rest.Request, p *Product) { ... }
+
+// catalog/views.go
+type ProductViewSet struct {
+    rest.ModelViewSet[Product] `ordering:"-created_at" filterset_fields:"category,in_stock" search_fields:"title,body"`
+    SerializerClass ProductSerializer // serializer_class = ProductSerializer
+    FilterBackends  struct {          // filter_backends = [DjangoFilterBackend, SearchFilter]
+        rest.DjangoFilterBackend
+        rest.SearchFilter
+    }
+
+    _ rest.Action `action:"Publish" detail:"true" methods:"post"` // @action(detail=True, methods=["post"])
 }
 
-func (v *ProductViewSet) Publish(c *rest.Context) (any, error) {
-    p, err := v.GetObject(c) // self.get_object(): uses the GetQueryset above, 404 if missing
-    ...
+func (v *ProductViewSet) GetQueryset(r *rest.Request) rest.QuerySet[Product] {
+    return v.ModelViewSet.GetQueryset(r).Filter("in_stock", true) // super().get_queryset()
 }
 
-router := rest.NewRouter(rest.Settings{
-    DB:             db,
-    Prefix:         "/api",
-    Pagination:     &rest.PageNumberPagination{PageSize: 20},
-    FilterBackends: []rest.FilterBackend{rest.FieldFilter{}, rest.SearchFilter{}, rest.OrderingFilter{}},
-})
-router.Register("products", &ProductViewSet{})
-router.Register("tags", rest.Resource[catalog.Tag](rest.Allow("GET", "POST"), rest.Search("name")))
-handler, err := router.Handler() // every configuration problem at once, like the startup checks
-http.ListenAndServe(":8000", handler) // gin: engine.Any("/api/*path", gin.WrapH(handler))
+func (v *ProductViewSet) Publish(r *rest.Request) rest.Response {
+    p := v.GetObject(r) // self.get_object(): uses the GetQueryset above, raises 404 if missing
+    p.InStock = true
+    rest.Save(r, p)
+    return rest.Response{Data: map[string]string{"status": "published"}}
+}
+
+// catalog/urls.go
+func URLs(router *rest.Router) {
+    router.Register("products", &ProductViewSet{})
+    router.Register("tags", rest.Resource[Tag](rest.Allow("GET", "POST")))
+}
+
+// urls.go, the project's ROOT_URLCONF
+var URLs = rest.URLPatterns(
+    rest.Include("api/", catalog.URLs),
+)
+
+// settings.go, the project's REST_FRAMEWORK
+var RestFramework = rest.Settings{
+    DefaultPaginationClass: &rest.PageNumberPagination{PageSize: 20},
+    DefaultFilterBackends:  []rest.FilterBackend{rest.DjangoFilterBackend{}, rest.SearchFilter{}, rest.OrderingFilter{}},
+}
+
+// cmd/manage/main.go
+func main() {
+    painless.Manage(
+        painless.App("catalog", catalog.Models()...),
+        rest.Commands(shop.URLs, shop.RestFramework), // runserver and startapp
+    )
+}
 ```
 
-**Class style in Go.** Go embedding doesn't dispatch overrides on its own: the embedded type
-can't see the outer type's methods. So `Register` takes a pointer to the user's viewset, finds
-which hook methods it defines, and gives the embedded `ModelViewSet` a reference back to it.
-Defaults then call the overrides (`GetObject` uses the user's `GetQueryset`), and
-`v.ModelViewSet.X(...)` is `super().x(...)`.
-- Viewset hooks: `Meta`, `GetQueryset`, `GetSerializer`, `GetObject`, `PerformCreate`,
-  `PerformUpdate`, `PerformDestroy`.
-- Serializer hooks: `Meta`, `Validate`, and `Validate<Field>` for each writable field (the
-  field's Go name), whose value has the field's Go type.
-- **Startup checks:** a method with a hook's name but the wrong signature, or a method that looks
-  like a misspelled hook (`PerfromCreate`, `Getqueryset`, `ValidateTitel` for a model with no
-  `Titel` field), makes `Handler()` return an error naming the type, the method and what was
-  expected. So do unknown field names in any `Meta` list, a non-string field in `SearchFields`,
-  an unsupported field type, and a prefix registered twice.
+```
+$ go run ./cmd/manage runserver
+Performing system checks...
+
+System check identified no issues (0 silenced).
+Starting development server at http://127.0.0.1:8000/
+Quit the server with CONTROL-C.
+```
+
+To mount the API in gin, chi or plain `net/http`, `shop.URLs.Handler(db, shop.RestFramework)`
+returns an `http.Handler` and every configuration problem at once
+(gin: `engine.Any("/api/*path", gin.WrapH(handler))`).
+
+**Class style in Go, in DRF's terms.**
+- **`class Meta` is a struct tag** on the embedded type, with DRF's option names; lists are
+  comma-separated:
+  - serializers: `fields` (`__all__` or names; all when absent), `exclude`, `read_only_fields`,
+    `write_only_fields`;
+  - viewsets: `lookup_field` (default `id`), `http_method_names` (such as `get,post`, like
+    DRF's; all when absent), `filterset_fields`, `search_fields`, `ordering_fields` and
+    `ordering` (D9).
+- **Class attributes that hold classes are fields**, of the class's type:
+  - `SerializerClass ProductSerializer` is `serializer_class`. Without one, every field of the
+    model is serialized.
+  - `FilterBackends struct{ rest.DjangoFilterBackend; rest.SearchFilter }` is
+    `filter_backends`: a struct of embedded backends, in order, standing in for DRF's list.
+    Without it, `Settings.DefaultFilterBackends` apply.
+  - ``PaginationClass rest.PageNumberPagination `page_size:"50"` `` is `pagination_class`,
+    its attributes as tags. Without it, `Settings.DefaultPaginationClass` applies.
+- **Declared serializer fields are fields** of the serializer struct, typed by DRF's field class
+  with its arguments as tags:
+  ``CategoryName rest.CharField `source:"category.name" read_only:"true"` `` (D11). The JSON
+  key is the field's snake_case name.
+- **Overrides.** Go embedding doesn't dispatch overrides on its own: the embedded type can't see
+  the outer type's methods. So `Register` takes a pointer to the user's viewset, finds which hook
+  methods it defines, and gives the embedded `ModelViewSet` a reference back to it. Defaults
+  then call the overrides (`GetObject` uses the user's `GetQueryset`), and `v.ModelViewSet.X(...)`
+  is `super().x(...)`.
+  - Viewset hooks: `GetQueryset(r) rest.QuerySet[T]`, `GetSerializer(r) any`,
+    `GetObject(r) *T`, `PerformCreate(r, obj)`, `PerformUpdate(r, obj)`,
+    `PerformDestroy(r, obj)`.
+  - Serializer hooks: `Validate(r, obj)`, and `Validate<Field>(r, value)` returning the value
+    to store, for each writable field (the field's Go name). The value has the field's Go type,
+    or `[]int64`, the ids, for a many-to-many field.
+- **Errors are raised, as in DRF** (D8). `rest.Raise(err)` stops the request like `raise`, with
+  `rest.ValidationError(...)`, `rest.FieldError(field, ...)`, `rest.NotFound()` or
+  `rest.APIError{Status, Detail}`. `GetObject` raises its own 404. ORM calls return Go errors:
+  `rest.Check(err)` raises a non-nil one, `rest.Must(value, err)` returns the value or raises,
+  and `rest.Save(r, obj)` and `rest.Delete(r, obj)` save and delete on the request's database.
+  The router recovers what is raised. Any other panic is a 500. Raising works only on the
+  request's own goroutine.
+- **`@action` is a blank field** in the viewset, with the decorator's arguments as tags:
+  ``_ rest.Action `action:"Publish" detail:"true" methods:"post"` ``. `action` names the method,
+  `func (v *X) Publish(r *rest.Request) rest.Response`. The URL segment is the method's
+  snake_case name (`publish`, `mark_sold`). `detail` defaults to false and `methods` to `get`.
+- **`*rest.Request`** is one request, like DRF's `request` together with the view's per-request
+  attributes. It embeds the `*http.Request` (`r.Context()`, `r.Header`, `r.URL`), and has `Data`
+  (the parsed JSON body), `QueryParams`, `DB` (the transaction during writes), `Action` and
+  `Kwargs` (the URL's lookup value, keyed by the lookup field). `r.Decode(&v)` reads `Data` into a
+  struct of the user's own.
+- **Startup checks:** `Handler()` and `runserver` fail with one error listing every problem,
+  each naming the type and the field, tag or method:
+  - a hook with the wrong signature, and a method that looks like a misspelled hook
+    (`PerfromCreate`, `Getqueryset`, `ValidateTitel` for a model with no `Titel` field);
+  - an unknown tag key (`fiels` → did you mean `fields`?), and an unknown field name in a tag;
+  - a non-string field in `search_fields`, and a many-to-many field in `filterset_fields`,
+    `ordering_fields` or `ordering`;
+  - a `SerializerClass` that isn't a serializer of the viewset's model, a `FilterBackends`
+    member that isn't a filter backend, and a `PaginationClass` that isn't a paginator;
+  - a declared field whose `source` doesn't follow foreign keys to a field of the class's type,
+    one that isn't `read_only`, and, as in DRF, a declared field missing from an explicit
+    `fields` list (`The field 'category_name' was declared on serializer ProductSerializer, but
+    has not been included in the 'fields' option.`);
+  - an action naming a missing method or one with the wrong signature, and two actions with one
+    name;
+  - a prefix registered twice.
 - One viewset value serves all requests at once, so it must not keep per-request state. Per-
-  request data lives in `*rest.Context`: the `Request`, the `DB` (the transaction during writes),
-  the `Action` name and the URL lookup value.
-- `rest.ReadOnlyModelViewSet[T]` serves only list and retrieve. `rest.Resource[T](options...)`
-  is a plain `ModelViewSet[T]` configured inline. The same options (`rest.Allow`,
-  `rest.Filter`, `rest.Search`, `rest.Sort`) can be passed to `Register` and override `Meta()`.
+  request data lives in `*rest.Request`.
+- `rest.ReadOnlyModelViewSet[T]` serves only list and retrieve. `rest.Resource[T](rest.Allow(...))`
+  is a plain `ModelViewSet[T]` configured inline, and `rest.Allow` passed to `Register`
+  overrides a viewset's `http_method_names`.
+
+**Project layout and commands** (D10):
+- Each app's package has `models.go`, `serializers.go`, `views.go` and `urls.go`. An app's
+  `URLs(router *rest.Router)` registers its viewsets.
+- The project's `urls.go` is `rest.URLPatterns(rest.Include("api/", catalog.URLs), ...)`.
+  Each prefix gets one router and one API root listing every app included under it.
+- `rest.Settings` is the project's `REST_FRAMEWORK`: `DefaultPaginationClass`,
+  `DefaultFilterBackends`, `NoTrailingSlash` and the logger.
+- `painless.Manage` accepts commands as well as apps, and `rest.Commands(urls, settings)` adds:
+  - `runserver [addr]` (default `127.0.0.1:8000`): connects to `DATABASE_URL`, runs the startup
+    checks and prints Django's lines, warns about unapplied migrations as Django does, then
+    serves until interrupted. A configuration problem prints Django's
+    `SystemCheckError: System check identified some issues:` with the list, and exits 1.
+  - `startapp <name>`: writes `<name>/models.go`, `serializers.go`, `views.go` and `urls.go`,
+    starters that compile, and prints the two lines to add to manage.go and urls.go. Like
+    Django, it refuses an existing directory (`CommandError: '<path>' already exists`) and an
+    invalid name (`CommandError: '<name>' is not a valid app name. Please make sure the name is
+    a valid identifier.`).
 
 **Routes** (DRF's `DefaultRouter`, trailing slash on by default; `Settings.NoTrailingSlash`
 removes it):
@@ -147,9 +278,9 @@ removes it):
 | `PUT /api/products/{id}/` | update | `200` |
 | `PATCH /api/products/{id}/` | partial_update | `200`; only the fields sent are validated and saved |
 | `DELETE /api/products/{id}/` | destroy | `204`, no body |
-| `POST /api/products/{id}/publish/` | detail action | what the handler returns, `200` by default |
+| `POST /api/products/{id}/publish/` | detail action | the handler's `Response`, `200` by default |
 
-`Meta.LookupField` (default `id`) works like DRF's `lookup_field`. A path missing its trailing
+The `lookup_field` tag (default `id`) works like DRF's `lookup_field`. A path missing its trailing
 slash is redirected (`301`) to the one with it, query kept, like Django's `APPEND_SLASH`.
 
 **Serializers.** `ModelSerializer[T]` reads the model's field information from the ORM (a small
@@ -166,10 +297,21 @@ exported accessor is added to the `painless` package) and behaves like DRF's
   - integers accept `"5"` and `"5.0"` but not `5.5`;
   - floats accept numeric strings, and reject NaN and infinity;
   - booleans accept DRF's words (`"yes"`, `"off"`, `1`, ...);
-  - datetimes take ISO 8601.
+  - datetimes take ISO 8601;
+  - dates (`painless.Date`, DRF's `DateField`) take `YYYY-MM-DD`, and refuse anything else with
+    `Date has wrong format. Use one of these formats instead: YYYY-MM-DD.`.
 
   Output datetimes are ISO 8601 in UTC with `Z`, and microseconds only when they are non-zero,
-  as Python prints them.
+  as Python prints them. Output dates are `2026-01-02`.
+- **Declared fields** (D11) are read-only and take their value from `source`, a path of field
+  names that may follow foreign keys (`category.name`, `assets.zone`). A NULL foreign key on the
+  way gives `null`, as in DRF. The field classes are `rest.CharField`, `rest.IntegerField`,
+  `rest.FloatField`, `rest.BooleanField`, `rest.DateTimeField`, `rest.DateField` and
+  `rest.PrimaryKeyRelatedField`, each printing its value as DRF's does (`CharField` with
+  Python's `str()`). Without `source`, a declared field reads the model field of its own name.
+  With `fields:"__all__"` declared fields come after the model's; with an explicit `fields`
+  list, they must be in it. Lists load the related rows with `SelectRelated` in the same query,
+  never one query per row.
 - A foreign key reads and writes as the related id (`"category": 3`), a many-to-many as a list of
   ids (`"tags": [1, 2]`), like DRF's `PrimaryKeyRelatedField`.
   - A missing id gives `Invalid pk "99" - object does not exist.`.
@@ -182,16 +324,19 @@ exported accessor is added to the `painless` package) and behaves like DRF's
     name (`OrderItem` → `order item`) and the field's `verbose_name`.
   - A duplicate set gives `{"non_field_errors": ["The fields category, title must make a unique set."]}`.
   - A race that Postgres catches (`IntegrityError`) gets the same 400.
-- All field errors of one request are reported together. `ValidateX` errors go under the
-  field. `Validate` errors go under `non_field_errors`, unless they name fields.
-- `rest.Serializer[T]` is an interface (`ToInternal`, `ToRepresentation`) for hand-written
-  serializers whose JSON shape differs from the model, like DRF's plain `Serializer`.
+- All field errors of one request are reported together. Errors raised by `Validate<Field>` go
+  under the field. Errors raised by `Validate` go under `non_field_errors`, unless they name
+  fields.
+- `rest.Serializer[T]` is an interface (`ToRepresentation(r, obj) any` and `ToInternal(r, obj)`,
+  which reads `r.Data`) for hand-written serializers whose JSON shape differs from the model,
+  like DRF's plain `Serializer`.
 
 **Writes** run in one `painless.Atomic` transaction each: the save, many-to-many links and the
 `Perform*` hook. A hook that fails leaves nothing saved.
 
 **Pagination and filters** follow DRF's semantics, including its lenient parts:
-- **Pagination:** none unless configured.
+- **Pagination:** none unless configured, in `Settings.DefaultPaginationClass` or a viewset's
+  `PaginationClass` field.
   - Both classes return `{"count", "next", "previous", "results"}`, in that order, with absolute
     URLs that keep the other query parameters.
   - `PageNumberPagination` takes `page`, accepts `page=last`, and has an optional
@@ -199,15 +344,20 @@ exported accessor is added to the `painless` package) and behaves like DRF's
     The link back to page 1 drops `page`.
   - `LimitOffsetPagination` takes `limit` and `offset`. A bad, zero or negative limit falls back
     to the default, and a limit above `MaxLimit` is capped. A bad or negative offset becomes 0.
-- **`FieldFilter`:** exact match on `FilterFields`, foreign keys by id. Unknown parameters are
-  ignored. A bad value gives `400 {"in_stock": ["Must be a valid boolean."]}`.
+- **Filter backends** run in the order of the viewset's `FilterBackends`, or else of
+  `Settings.DefaultFilterBackends` (none by default, as in DRF), and read the viewset's tags.
+- **`DjangoFilterBackend`:** exact match on `filterset_fields`, foreign keys by id, as
+  django-filter's backend does for that list. Unknown parameters are ignored. A bad value gives
+  `400 {"in_stock": ["Must be a valid boolean."]}`.
 - **`SearchFilter`:** `?search=` is split like DRF: on spaces and commas, with quoted phrases kept
-  whole and unquoted. A row matches when every term is in at least one `SearchFields` field
+  whole and unquoted. A row matches when every term is in at least one of the `search_fields`
   (case-insensitive; `%` and `_` match literally). This needs OR, so the ORM gains minimal `Q`
   objects (D6).
 - **`OrderingFilter`:** `?ordering=-price,title`. Fields not allowed are dropped silently. With no
-  `OrderingFields`, any field the serializer outputs is allowed. With no valid field, the
-  viewset's `Meta.Ordering` applies, then the model's `Meta()` ordering, then the primary key.
+  `ordering_fields`, any field the serializer outputs is allowed. With no valid field, the
+  viewset's `ordering` applies, then the model's `Meta` ordering, then the primary key. The
+  `ordering` tag also orders lists when `OrderingFilter` is not in use, standing in for DRF's
+  `queryset = ....order_by(...)`.
 
 **Errors** (DRF 3.18 shapes, read from DRF's source, R2):
 
@@ -222,11 +372,11 @@ exported accessor is added to the `painless` package) and behaves like DRF's
 | Wrong method | 405 | `{"detail": "Method \"PATCH\" not allowed."}` |
 | Non-JSON content type | 415 | `{"detail": "Unsupported media type \"text/plain\" in request."}` |
 
-Hooks and actions return errors such as `rest.ValidationError(...)`, `rest.NotFound()` or
-`rest.APIError{Status, Detail}`, like raising DRF exceptions.
+Hooks and actions raise errors with `rest.Raise(...)`, such as `rest.ValidationError(...)`,
+`rest.NotFound()` or `rest.APIError{Status, Detail}`, like raising DRF exceptions.
 
 **Deliberate differences from DRF**, listed in the README:
-- Any other error, including a panic or a plain Go error from a hook, gives
+- Any other error, including a plain panic or a plain Go error raised by a hook, gives
   `500 {"detail": "A server error occurred."}`. Internals never appear in the body.
 - Deleting a row that a `protect` foreign key still points to gives
   `409 {"detail": "Cannot delete: other objects still refer to it."}`, where DRF crashes with a
@@ -244,6 +394,11 @@ Hooks and actions return errors such as `rest.ValidationError(...)`, `rest.NotFo
 - **Additions to package `painless`:**
   - `Q`, `And`, `Or`, `Not` and `QuerySet.Where`, built on the existing lookups and parameters.
   - An exported accessor for a model's field information.
+  - `painless.Date`, a date without a time stored in a Postgres `date` column, like Django's
+    `DateField`: `default=`, `auto_now`, `auto_now_add`, pointers for NULL, lookups (`exact`,
+    `gt`, `gte`, `lt`, `lte`, `range`, `in`), and migrations.
+  - `Manage` accepts commands as well as apps, so `rest.Commands` can add `runserver` and
+    `startapp`.
 - **Dependencies:** only the standard library and pgx (through the ORM).
 
 ## Decisions
@@ -255,7 +410,7 @@ Hooks and actions return errors such as `rest.ValidationError(...)`, `rest.NotFo
 - **Why:** The ORM already knows each field's rules and Django's names (ADR 0001). gin was chosen
   in the draft for its validator, which the `painless` tags now replace. `net/http` adds no
   dependency, and gin, chi and echo users mount an `http.Handler` in one line.
-- **You give up:** gin's helpers inside hooks: they get `*http.Request` through `rest.Context`.
+- **You give up:** gin's helpers inside hooks: they get `*http.Request` through `rest.Request`.
   Middleware must pass data to hooks through the request context. gin's `c.Set` values aren't
   visible unless the middleware also puts them there. A small optional gin helper can bridge
   that later. Path routing and the trailing-slash redirect are ours to write and test.
@@ -281,29 +436,36 @@ Hooks and actions return errors such as `rest.ValidationError(...)`, `rest.NotFo
 
 ### D3: How are viewsets and serializers customised?
 
-- **Chosen:** Class style, as decided in planning:
-  - Embed `rest.ModelViewSet[T]` or `rest.ModelSerializer[T]` and put settings in `Meta()`.
+- **Chosen:** Class style in DRF's terms. This was revised on 2026-12-30: the user tried the
+  first version, with `Meta()` methods, `*rest.Context` and returned errors, and found it read
+  like Go rather than DRF.
+  - Embed `rest.ModelViewSet[T]` or `rest.ModelSerializer[T]`. `class Meta` options are a struct
+    tag on the embedded type, with DRF's names. `serializer_class` is a `SerializerClass` field.
   - Override hooks by method name, and call the embedded type for `super()`.
-  - `Register` wires the embedded type back to the outer one, so defaults call the overrides,
-    and it rejects wrong signatures and likely misspellings at startup.
-  - Inline options (`rest.Resource[T](rest.Allow(...), ...)`) cover simple resources and
-    override `Meta()`.
-- **Why:** It's how a Django class-based-view developer thinks: subclass, set attributes, override
-  `get_queryset`, call `super()`.
+  - `@action` is a blank `_ rest.Action` field with the decorator's arguments as tags.
+  - `Register` wires the embedded type back to the outer one, and rejects wrong signatures,
+    likely misspellings and unknown tag keys at startup.
+  - `rest.Resource[T](rest.Allow(...))` covers simple resources inline.
+- **Why:** A DRF developer reads it as the class they would write: options where `class Meta`
+  would be, attributes as fields, decorators beside the other class attributes. Struct tags are
+  also how go-painless models are configured (ADR 0002).
 - **You give up:**
+  - Tags are strings: a typo is caught at startup, not by the compiler, and editors don't
+    complete them.
+  - Go can't tag methods, so an action's declaration sits in the struct, not on its method.
   - The wiring is reflection, so a misspelling that isn't close to a hook name is not caught.
   - One viewset value is shared by all requests.
-  - Hook signatures are checked at startup, not at compile time.
-- **Breaks when:** Users want deep hierarchies of shared behaviour. They can embed their own base
-  type, but the startup checks only see one level of hooks.
-- **Rejected:** Function fields on a config struct (the draft's choice): explicit, but not how
-  Django developers write views, and no `super()`.
+- **Breaks when:** Users want deep hierarchies of shared behaviour (the startup checks see one
+  level of hooks), or tag strings grow long, such as `fields` lists of twenty names.
+- **Rejected:** `Meta()` methods returning structs (built first; it read like Go, not DRF).
+  Function fields on a config struct (no `super()`). Comment directives such as `//rest:action`
+  with a code generator (a generate step before every build).
 - **Lasting:** Yes. It's the public API shape.
 
 ### D4: How do serializers work?
 
-- **Chosen:** `ModelSerializer[T]` driven by the ORM's field information, plus a
-  `rest.Serializer[T]` interface for hand-written typed serializers.
+- **Chosen:** `ModelSerializer[T]` driven by the ORM's field information and its struct tag,
+  plus a `rest.Serializer[T]` interface for hand-written typed serializers.
 - **Why:** Short by default, like DRF's `ModelSerializer`, with an exit when the JSON shape must
   differ from the table.
 - **You give up:** Reflection per request, and two code paths to keep consistent.
@@ -343,9 +505,10 @@ Hooks and actions return errors such as `rest.ValidationError(...)`, `rest.NotFo
 
 ### D7: Which filtering and pagination features?
 
-- **Chosen:** DRF's built-ins with DRF's semantics: `FieldFilter` (exact), `SearchFilter`,
-  `OrderingFilter`, `PageNumberPagination` and `LimitOffsetPagination`, none on unless
-  configured. All are interfaces, so users can write their own.
+- **Chosen:** DRF's built-ins with DRF's semantics: `DjangoFilterBackend` (exact, for
+  `filterset_fields`), `SearchFilter`, `OrderingFilter`, `PageNumberPagination` and
+  `LimitOffsetPagination`, none on unless configured. All are interfaces, so users can write
+  their own.
 - **Why:** That's what DRF ships. Per-field lookups like `?price__gte=` can be added later
   without breaking anything.
 - **You give up:** Range and lookup filters. A forgotten pagination setting returns whole tables,
@@ -355,39 +518,142 @@ Hooks and actions return errors such as `rest.ValidationError(...)`, `rest.NotFo
 - **Rejected:** Opt-in lookups per field (more scope and more cases to test in the MVP).
 - **Lasting:** No. Additions are backwards compatible.
 
+### D8: How do hooks and actions report errors?
+
+- **Chosen:** They raise, as DRF code does. `rest.Raise(err)` panics with a value the router
+  recovers and answers (400, 404, 409, ...). `GetObject` raises its own 404. `rest.Check`,
+  `rest.Must`, `rest.Save` and `rest.Delete` raise the errors of ORM calls. Hooks have no error
+  results. A panic not raised this way is a 500, logged with its stack.
+- **Why:** The user chose it on 2026-12-30: `if err != nil` after every call was the main thing
+  that made the code read like Go. DRF developers write `raise ValidationError(...)` and
+  `self.get_object()` without checks.
+- **You give up:**
+  - Go's convention that errors are values. Go reviewers will find it unusual.
+  - A raise in a goroutine the hook starts is not recovered, and crashes the program.
+  - A hook's signature doesn't show which calls may stop it.
+- **Breaks when:** Hooks start goroutines, or call code that recovers panics itself.
+- **Rejected:** Returned errors (built first; explicit but noisy). Both styles at once (two
+  signatures for every hook to check and document).
+- **Lasting:** Yes. It's every hook's signature.
+
+### D9: Where are filtering, search and ordering declared?
+
+- **Chosen:** On the viewset, as in DRF: `filterset_fields`, `search_fields`,
+  `ordering_fields` and `ordering` are tags on the embedded `ModelViewSet`, and
+  `filter_backends` and `pagination_class` are the `FilterBackends` and `PaginationClass`
+  fields. `Settings.DefaultFilterBackends` and `DefaultPaginationClass` apply when a viewset
+  has none. `Handler()` checks the names.
+- **Why:** The user's own DRF viewsets configure them there (2026-12-30), and two viewsets of
+  one model can filter differently. An earlier round had chosen the model's `Meta`; the user's
+  real code showed the viewset was what they meant.
+- **You give up:** Filter options repeat on each viewset of a model. A struct of embedded
+  backends stands in for DRF's list, which is unusual Go.
+- **Breaks when:** Users want one model's filters shared by many viewsets; a shared base
+  viewset type can carry the tag.
+- **Rejected:** Lists in the model's `painless.Meta` (chosen first, then dropped as above).
+  Tags on model fields (`painless:"...,search"`), which mix API options with column options.
+  `rest.Filter`, `rest.Search`, `rest.Sort` options (a second way to say the same thing).
+- **Lasting:** Yes. It's viewset code users write.
+
+### D10: How is a project laid out and served?
+
+- **Chosen:** Like a Django project.
+  - Each app's package has `models.go`, `serializers.go`, `views.go` and `urls.go`.
+  - The project's `urls.go` is `rest.URLPatterns(rest.Include(...), ...)`, and `rest.Settings`
+    is its `REST_FRAMEWORK`.
+  - `painless.Manage` accepts commands, and `rest.Commands(urls, settings)` adds `runserver`
+    and `startapp`.
+  - `URLPatterns.Handler(db, settings)` gives the `http.Handler` for gin, chi or `net/http`.
+- **Why:** The user chose it on 2026-12-30: the files and commands a Django developer already
+  knows, and no `main()` to write.
+- **You give up:** manage.go imports `rest` in API projects. The files are a convention, not
+  enforced. `startapp` writes empty starters; it isn't the code generator.
+- **Breaks when:** A server needs more than an address (TLS, timeouts, graceful shutdown
+  settings): the project builds its own `http.Server` around `Handler`.
+- **Rejected:** A `rest.Run` in a separate `cmd/api` main (one more entry point than Django
+  has).
+- **Lasting:** Yes. It's how every project starts.
+
+### D11: How are declared serializer fields written?
+
+- **Chosen:** As fields of the serializer struct, typed by DRF's field class (`rest.CharField`,
+  `rest.DateField`, ...) with its arguments as tags (`source`, `read_only`). In this spec they
+  are read-only, and `source` may follow foreign keys. Lists load what the sources need with
+  `SelectRelated`.
+- **Why:** The user's serializers flatten related rows this way
+  (`CharField(source="assets.asset_number", read_only=True)`), and a field per line reads like
+  DRF's class body.
+- **You give up:** Writable declared fields and writable nested sources wait for a later spec.
+  The JSON key is the Go field's name in snake_case (`AssetNumber` → `asset_number`); a key
+  snake_case can't produce, such as `assetNumber`, takes a `name:"assetNumber"` tag.
+- **Breaks when:** Users need computed fields (`SerializerMethodField`) or writable flattened
+  fields; a hand-written `rest.Serializer[T]` covers them until a later spec.
+- **Rejected:** A `fields` map of names to definitions (strings again, and no field types).
+  Nested serializers (`depth`), which change the JSON shape rather than flatten it.
+- **Lasting:** Yes. It's serializer code users write.
+
+### D12: How does the ORM store dates?
+
+- **Chosen:** A `painless.Date` type (year, month, day) for Postgres `date` columns, with
+  Django's `DateField` options (`default=`, `auto_now`, `auto_now_add`), NULL through a pointer,
+  the comparison lookups, and migrations. `rest` reads and writes it as DRF's `DateField`.
+- **Why:** The user's models have dates (`purchase_date`, `date`), and a `time.Time` would print
+  a time and a zone that a date doesn't have.
+- **You give up:** Another field type to keep in step across the schema, migrations, lookups,
+  scanning and the serializer. No time-zone conversion: a date is the same everywhere.
+- **Breaks when:** Users need `TimeField` or `DurationField`; they follow the same pattern.
+- **Rejected:** `time.Time` with a `date` tag option (a date that carries a time and zone it
+  doesn't have, and a value that changes with the zone it's read in).
+- **Lasting:** Yes. It's model code users write, and a column type in their migrations.
+
 ## Acceptance criteria
 
 - AC1: `ModelSerializer` outputs and accepts every supported field type: foreign keys as ids,
-  many-to-many as id lists, datetimes as DRF prints them. It honours `Fields`, `Exclude`,
-  `ReadOnlyFields` and `WriteOnlyFields`, and lists load many-to-many ids without one query per
-  row.
+  many-to-many as id lists, datetimes and dates as DRF prints them. It honours the `fields`,
+  `exclude`, `read_only_fields` and `write_only_fields` tags, and lists load many-to-many ids
+  without one query per row.
 - AC2: Validation matches DRF's messages, shape and input conversion. That covers required,
   blank, null, max_length, wrong types, missing or mistyped related ids, empty many-to-many,
   unique, unique_together, `Validate<Field>` and `Validate`. Every error in one request is
   reported together.
-- AC3: `router.Handler()` returns one error listing every configuration problem. That covers
-  misspelled or wrongly typed hooks, unknown field names in `Meta` lists or options, a non-string
-  search field, an unsupported field type, and a duplicate prefix. Each problem names the type
-  and the field or method.
+- AC3: `Handler()` and `runserver` return one error listing every configuration problem. That
+  covers misspelled or wrongly typed hooks, unknown tag keys, unknown field names in tags or
+  options, a non-string search field, a `SerializerClass`, `FilterBackends` member or
+  `PaginationClass` of the wrong kind, declared fields with a bad `source` or missing from
+  `fields`, actions naming a missing or wrongly typed method, duplicate action names, and a
+  duplicate prefix. Each problem names the type and the field, tag or method.
 - AC4: `ModelViewSet` serves list, create, retrieve, update, partial_update and destroy at DRF's
-  URLs and status codes, with and without the trailing slash, and with a custom `LookupField`.
+  URLs and status codes, with and without the trailing slash, and with a custom `lookup_field`.
   `ReadOnlyModelViewSet` answers writes with 405. The API root lists every prefix.
 - AC5: Every row of the error table and every deliberate difference gives its documented status
   and body.
 - AC6: Overridden `GetQueryset`, `GetSerializer`, `GetObject` and `Perform*` methods run, and
-  `super()` through the embedded type works. Detail and list actions run. An error from a hook
-  gives the matching response, and a failing write hook leaves nothing saved.
+  `super()` through the embedded type works. Detail and list actions declared with
+  `_ rest.Action` run. An error raised by a hook or action gives the matching response, and a
+  failing write hook leaves nothing saved.
 - AC7: A hand-written `rest.Serializer[T]` works in a viewset in place of `ModelSerializer`.
-- AC8: `rest.Resource[T]` with inline options serves a resource without a class, and options
-  passed to `Register` override `Meta()`.
+- AC8: `rest.Resource[T](rest.Allow(...))` serves a resource without a class, and `rest.Allow`
+  passed to `Register` overrides a viewset's `http_method_names`.
 - AC9: Both pagination classes match DRF's envelope, links and handling of bad parameters. With
   no pagination, the list is a plain array.
-- AC10: `FieldFilter`, `SearchFilter` and `OrderingFilter` match DRF's semantics, alone and
-  combined with pagination. The ORM's `Q`, `And`, `Or`, `Not` and `Where` return the right rows,
-  with values as parameters.
-- AC11: The example shop serves its catalog as an API. The README (quick start, DRF →
-  go-painless table, differences from DRF) works when followed from scratch. AGENTS.md lists the
-  new commands.
+- AC10: `DjangoFilterBackend`, `SearchFilter` and `OrderingFilter`, configured on the viewset,
+  match DRF's semantics, alone and combined with pagination, and the `ordering` tag orders
+  lists. The ORM's `Q`, `And`, `Or`, `Not` and `Where` return the right rows, with values as
+  parameters.
+- AC11: The example shop serves its catalog as an API in Django's layout (`serializers.go`,
+  `views.go`, `urls.go`) with `runserver`. The README (quick start, DRF → go-painless table,
+  differences from DRF) works when followed from scratch. AGENTS.md lists the new commands.
+- AC12: `runserver` serves the project's `URLPatterns` after the startup checks, warns about
+  unapplied migrations, and exits 1 listing the problems when the configuration is wrong.
+  `startapp blog` writes four starter files that compile, and refuses an existing directory or
+  an invalid name. `rest.Include` serves each app under its prefix, with one API root per
+  prefix.
+- AC13: Read-only declared fields output the value their `source` reaches through foreign keys,
+  `null` past a NULL foreign key, and are ignored in input. A list of them loads the related
+  rows in the same query as the list.
+- AC14: `painless.Date` fields migrate to `date` columns, save and read back unchanged (NULL
+  through a pointer), take `default=`, `auto_now` and `auto_now_add`, filter with the comparison
+  lookups, and serialize as DRF's `DateField`.
 
 ## Risks
 
@@ -397,11 +663,17 @@ Hooks and actions return errors such as `rest.ValidationError(...)`, `rest.NotFo
   cases.
 - **Matching DRF exactly is detailed work.** Every message and conversion rule is pinned in
   tests.md from DRF's source, and the tests compare full JSON bodies.
-- **A shared viewset value with per-request state would race.** The docs say so, and the Context
+- **A shared viewset value with per-request state would race.** The docs say so, and the Request
   carries per-request data. `go test -race` runs the HTTP tests.
 - **The public API is hard to change after release.** Release as v0.x, and use the phases to try
   it in the example shop first.
 - **DRF drifts in later versions.** We target 3.18 and say so in the README.
+
+- **Raising is a panic.** It is unusual Go, and a raise outside the request's goroutine crashes
+  the program. The docs say so, and tests cover raises from nested calls and inside
+  transactions.
+- **Phase 3 is rebuilt.** Its tests are rewritten to the new signatures, keeping every case and
+  expected body from tests.md.
 
 ## Open questions
 
