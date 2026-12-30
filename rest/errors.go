@@ -39,9 +39,12 @@ func NotFound() error {
 }
 
 // ValidationErrors is the error of a failed validation, answered with 400
-// and DRF's body: each field's messages under its name, and Messages under
-// non_field_errors. Create one with ValidationError or FieldError, and
-// raise it with Raise.
+// and DRF's body: each field's messages under its name. Messages that
+// belong to no field are a plain list, ["Sold out."], as DRF answers a
+// ValidationError raised in a view or action; raised while a serializer
+// validates (its Validate hook, a hand-written ToInternal), they go under
+// non_field_errors, as DRF's serializers put them. Create one with
+// ValidationError or FieldError, and raise it with Raise.
 type ValidationErrors struct {
 	// Messages belong to no field. Raised from a serializer's
 	// Validate<Field> hook, they go under that field instead.
@@ -61,8 +64,13 @@ func (e *ValidationErrors) Error() string {
 	return "painless: invalid data: " + strings.Join(parts, "; ")
 }
 
-// body returns the 400 response body.
-func (e *ValidationErrors) body() map[string][]string {
+// body returns the 400 response body: the messages as a list when no field
+// has any, as DRF sends a ValidationError's detail, or else an object of
+// each field's messages, with Messages under non_field_errors.
+func (e *ValidationErrors) body() any {
+	if len(e.Fields) == 0 {
+		return append([]string{}, e.Messages...)
+	}
 	out := make(map[string][]string, len(e.Fields)+1)
 	for name, msgs := range e.Fields {
 		out[name] = slices.Clone(msgs)
@@ -86,7 +94,8 @@ func (e *ValidationErrors) merge(other *ValidationErrors) {
 
 // ValidationError returns the error of DRF's serializers.ValidationError.
 // Raised from a serializer's Validate hook, the messages go under
-// non_field_errors; from a Validate<Field> hook, under that field.
+// non_field_errors; from a Validate<Field> hook, under that field; from an
+// action or a Perform hook, the body is the list of messages, as in DRF.
 //
 //	rest.Raise(rest.ValidationError("No shouting."))
 func ValidationError(messages ...string) error {
@@ -100,6 +109,23 @@ func ValidationError(messages ...string) error {
 //	rest.Raise(rest.FieldError("price", "Too low."))
 func FieldError(field string, messages ...string) error {
 	return &ValidationErrors{Fields: map[string][]string{field: messages}}
+}
+
+// asSerializerError puts the messages of a validation error that belong to
+// no field under non_field_errors, as DRF's as_serializer_error does for
+// errors raised while a serializer validates. Other errors are returned
+// unchanged.
+func asSerializerError(err error) error {
+	ve, ok := asValidationErrors(err)
+	if !ok || len(ve.Messages) == 0 {
+		return err
+	}
+	if ve.Fields == nil {
+		ve.Fields = map[string][]string{}
+	}
+	ve.Fields[NonFieldErrors] = append(ve.Fields[NonFieldErrors], ve.Messages...)
+	ve.Messages = nil
+	return ve
 }
 
 // asValidationErrors returns the validation messages err carries. An error

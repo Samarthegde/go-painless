@@ -240,8 +240,14 @@ func (p *serializerPlan) runFieldHooks(r *Request, s reflect.Value, values []fie
 // runValidate calls the serializer's Validate hook on obj, the model with
 // the input applied, like DRF's validate. What it raises goes on.
 func (p *serializerPlan) runValidate(r *Request, s reflect.Value, obj any) {
-	if p.validate {
-		s.MethodByName("Validate").Call([]reflect.Value{reflect.ValueOf(r), reflect.ValueOf(obj)})
+	if !p.validate {
+		return
+	}
+	// Messages Validate raises belong to no field, so they go under
+	// non_field_errors, as in DRF's serializers.
+	err := catch(func() { s.MethodByName("Validate").Call([]reflect.Value{reflect.ValueOf(r), reflect.ValueOf(obj)}) })
+	if err != nil {
+		Raise(asSerializerError(err))
 	}
 }
 

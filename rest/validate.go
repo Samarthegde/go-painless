@@ -79,11 +79,11 @@ func parseError(msg string) error {
 func asObject(data any) (map[string]any, error) {
 	switch v := data.(type) {
 	case nil:
-		return nil, ValidationError("No data provided")
+		return nil, FieldError(NonFieldErrors, "No data provided")
 	case map[string]any:
 		return v, nil
 	default:
-		return nil, ValidationError(fmt.Sprintf("Invalid data. Expected a dictionary, but got %s.", pythonType(data)))
+		return nil, FieldError(NonFieldErrors, fmt.Sprintf("Invalid data. Expected a dictionary, but got %s.", pythonType(data)))
 	}
 }
 
@@ -198,7 +198,7 @@ func (p *serializerPlan) checkUniqueTogether(r *Request, obj reflect.Value, inst
 			return err
 		}
 		if taken {
-			return ValidationError(uniqueTogetherMessage(set))
+			return FieldError(NonFieldErrors, uniqueTogetherMessage(set))
 		}
 	}
 	return nil

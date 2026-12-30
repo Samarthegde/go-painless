@@ -515,7 +515,11 @@ func (w customWriter[T]) represent(r *Request, obj *T) any {
 // was only checked to be an object, as DRF's Serializer requires.
 func (w customWriter[T]) write(r *Request, _ map[string]any, obj *T, _ bool) {
 	r.manyToMany = nil
-	w.s.ToInternal(r, obj)
+	// Messages it raises are a serializer's, so they go under
+	// non_field_errors.
+	if err := catch(func() { w.s.ToInternal(r, obj) }); err != nil {
+		Raise(asSerializerError(err))
+	}
 }
 
 // create serves POST on the list URL: it validates the body, then saves the
@@ -620,7 +624,7 @@ func (res *resource[T]) uniqueError(err error) error {
 	}
 	for _, set := range res.info.UniqueTogether {
 		if len(set) == len(ie.Fields) && !slices.ContainsFunc(set, func(n string) bool { return !slices.Contains(ie.Fields, n) }) {
-			return ValidationError(uniqueTogetherMessage(set))
+			return FieldError(NonFieldErrors, uniqueTogetherMessage(set))
 		}
 	}
 	return err

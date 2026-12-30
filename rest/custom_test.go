@@ -35,6 +35,8 @@ func (productOut) ToInternal(r *Request, p *Product) {
 	switch {
 	case in.Name != nil && *in.Name == "boom":
 		Check(errors.New("pq: deadlock detected"))
+	case in.Name != nil && *in.Name == "closed":
+		Raise(ValidationError("Closed for stocktaking."))
 	case in.Name != nil:
 		p.Title = *in.Name
 	case !partial:
@@ -91,6 +93,9 @@ func TestHandWrittenSerializer(t *testing.T) {
 	expect(t, fx.do("POST", "/api/products/", `[]`), 400,
 		`{"non_field_errors": ["Invalid data. Expected a dictionary, but got list."]}`)
 	expect(t, fx.do("POST", "/api/products/", `{"name": "boom", "category": $lamps}`), 500, `{"detail": "A server error occurred."}`)
+	// A message ToInternal raises is a serializer's, under non_field_errors.
+	expect(t, fx.do("POST", "/api/products/", `{"name": "closed", "category": $lamps}`), 400,
+		`{"non_field_errors": ["Closed for stocktaking."]}`)
 	expect(t, fx.do("POST", "/api/products/", `{"name": 5, "category": $lamps}`), 400,
 		`{"detail": "JSON parse error - json: cannot unmarshal number into Go struct field productInput.name of type string"}`)
 	expect(t, fx.do("POST", "/api/products/", `{"name": "Desk Lamp", "category": $lamps}`), 400,

@@ -323,3 +323,21 @@ func TestValidateHooksOnDateFields(t *testing.T) {
 	}
 	expect(t, do(h, "POST", "/api/samples/", body(`"1999-12-31"`)), 400, `{"day_ptr": ["Too old."]}`)
 }
+
+// closedForCreate refuses every create from PerformCreate, outside the
+// serializer.
+type closedForCreate struct{ ModelViewSet[Product] }
+
+func (*closedForCreate) PerformCreate(r *Request, p *Product) {
+	Raise(ValidationError("Closed for stocktaking."))
+}
+
+func TestValidationErrorOutsideTheSerializer(t *testing.T) {
+	fx, _, _ := hookFixture(t, &closedForCreate{})
+	// DRF sends a ValidationError raised in a view as its list of messages.
+	expect(t, fx.do("POST", "/api/products/", `{"title": "Lamp", "stock": 3, "in_stock": true, "category": $lamps}`), 400,
+		`["Closed for stocktaking."]`)
+	if n := count(t, fx.db, "shop_product"); n != 2 {
+		t.Errorf("%d products; want only the fixture's two", n)
+	}
+}

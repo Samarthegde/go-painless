@@ -233,6 +233,10 @@ func TestSearchFilter(t *testing.T) {
 			t.Errorf("?search=%s = %q; want %q", search, got, want)
 		}
 	}
+	// DRF's CharField refuses a NUL in the search term, and the view sends
+	// the ValidationError's list.
+	expect(t, do(fx.h, "GET", "/api/filtered/?search=a%00b", ""), 400, `["Null characters are not allowed."]`)
+
 	var n int
 	if err := fx.db.QueryRow(context.Background(), "SELECT count(*) FROM shop_product").Scan(&n); err != nil || n != 6 {
 		t.Errorf("after the injection attempt: %d rows, %v; want the table and its 6 rows", n, err)

@@ -180,7 +180,7 @@ func TestActionErrors(t *testing.T) {
 	fx.h = h
 	expect(t, fx.do("GET", "/api/products/fail/?error=validation", ""), 400, `{"slug": ["Bad slug."]}`)
 	expect(t, fx.do("GET", "/api/products/fail/?error=api", ""), 418, `{"detail": "Short and stout."}`)
-	expect(t, fx.do("GET", "/api/products/fail/?error=helper", ""), 400, `{"non_field_errors": ["Bad helper."]}`)
+	expect(t, fx.do("GET", "/api/products/fail/?error=helper", ""), 400, `["Bad helper."]`)
 	if logged.Len() > 0 {
 		t.Errorf("client errors were logged: %s", logged)
 	}

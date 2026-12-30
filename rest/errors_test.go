@@ -27,7 +27,10 @@ func TestWriteError(t *testing.T) {
 		status int
 		body   string
 	}{
-		{"validation messages", ValidationError("Sold out."), 400,
+		// As DRF answers a ValidationError raised outside a serializer.
+		{"validation messages", ValidationError("Sold out.", "Closed."), 400,
+			`["Sold out.", "Closed."]`},
+		{"serializer messages", asSerializerError(ValidationError("Sold out.")), 400,
 			`{"non_field_errors": ["Sold out."]}`},
 		{"field error", FieldError("price", "Too low."), 400,
 			`{"price": ["Too low."]}`},
