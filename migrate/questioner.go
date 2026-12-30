@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/Samarthegde/go-painless/schema"
 )
 
 // Questioner answers the autodetector's questions about changes it can't
@@ -154,6 +156,8 @@ func valueHint(f Field) string {
 		return "true or false"
 	case Timestamp:
 		return TimestampNow + ", or a time such as 2026-01-02T15:04:05Z"
+	case Date:
+		return TimestampNow + " for the day it runs, or a date such as 2026-01-02"
 	case ForeignKey:
 		return "the id of an existing " + f.To + " row"
 	default:
@@ -162,8 +166,9 @@ func valueHint(f Field) string {
 }
 
 // ParseOneOffDefault reads a one-off default typed at a prompt for field f:
-// a Go-quoted string, a number, true or false, or for a Timestamp
-// TimestampNow or an RFC 3339 time.
+// a Go-quoted string, a number, true or false, for a Timestamp
+// TimestampNow or an RFC 3339 time, and for a Date TimestampNow or a date
+// such as 2026-01-02.
 func ParseOneOffDefault(f Field, s string) (any, error) {
 	switch f.Type {
 	case Varchar, Text:
@@ -206,6 +211,14 @@ func ParseOneOffDefault(f Field, s string) (any, error) {
 		}
 		if _, err := time.Parse(time.RFC3339, s); err != nil {
 			return nil, fmt.Errorf("%s is not %s or a time such as 2026-01-02T15:04:05Z", s, TimestampNow)
+		}
+		return s, nil
+	case Date:
+		if strings.EqualFold(s, TimestampNow) {
+			return TimestampNow, nil
+		}
+		if _, err := schema.ParseDate(s); err != nil {
+			return nil, fmt.Errorf("%s is not %s or a date such as 2026-01-02", s, TimestampNow)
 		}
 		return s, nil
 	default:

@@ -327,8 +327,10 @@ Both are built into Go, as in orm-core. `-race` catches per-request state kept o
   `rest.IntegerField` over an integer through a foreign key, a `rest.DateField`, and a
   `rest.CharField` over a number, with the pgx query counter.
 - **Expect:**
-  - Retrieve and list output `"category_name": "Lamps"` and `"parent_name": "Furniture"`, after
-    the model's fields with `fields:"__all__"`, or in the order of an explicit `fields` list.
+  - Retrieve and list output `"category_name": "Lamps"` and `"parent_name": "Furniture"`, right
+    after `id` and before the model's other fields with `fields:"__all__"` (DRF's order: primary
+    key, declared fields, model fields, relations), or in the order of an explicit `fields`
+    list.
   - A category with no parent → `"parent_name": null`.
   - A `CharField` over a number prints it as Python's `str()` does (`25` → `"25"`).
   - `category_name` sent in a POST or PATCH is ignored, and the write's response includes it.

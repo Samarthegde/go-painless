@@ -173,7 +173,7 @@ func (r *renderer) fieldOperation(name, model string, f Field, oneOff any) error
 var typeNames = map[FieldType]string{
 	Auto: "Auto", Varchar: "Varchar", Text: "Text", BigInt: "BigInt", Integer: "Integer",
 	SmallInt: "SmallInt", Double: "Double", Real: "Real", Boolean: "Boolean",
-	Timestamp: "Timestamp", ForeignKey: "ForeignKey", ManyToMany: "ManyToMany",
+	Timestamp: "Timestamp", Date: "Date", ForeignKey: "ForeignKey", ManyToMany: "ManyToMany",
 }
 
 var onDeleteNames = map[OnDelete]string{

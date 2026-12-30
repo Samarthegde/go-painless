@@ -216,7 +216,7 @@ func TestOtherFieldMistakes(t *testing.T) {
 		"catalog.Combos.stamp: auto_now and auto_now_add can't be used together",
 		"catalog.Combos.seen: default can't be used with auto_now or auto_now_add",
 		"catalog.Combos.seen: default is not supported on timestamptz fields",
-		"catalog.Combos.count: auto_now is only for time.Time fields",
+		"catalog.Combos.count: auto_now is only for time.Time and painless.Date fields",
 		"catalog.Combos.count: default=lots is not a valid bigint",
 		"catalog.Combos.ratio: default=half is not a valid number",
 		"catalog.Combos.active: default=yes-ish is not true or false",

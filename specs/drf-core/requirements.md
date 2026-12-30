@@ -309,7 +309,9 @@ exported accessor is added to the `painless` package) and behaves like DRF's
   `rest.FloatField`, `rest.BooleanField`, `rest.DateTimeField`, `rest.DateField` and
   `rest.PrimaryKeyRelatedField`, each printing its value as DRF's does (`CharField` with
   Python's `str()`). Without `source`, a declared field reads the model field of its own name.
-  With `fields:"__all__"` declared fields come after the model's; with an explicit `fields`
+  With `fields:"__all__"` declared fields come right after `id`, before the model's other
+  fields, as DRF's `get_default_field_names` orders them (primary key, declared fields, model
+  fields, relations); with an explicit `fields`
   list, they must be in it. Lists load the related rows with `SelectRelated` in the same query,
   never one query per row.
 - A foreign key reads and writes as the related id (`"category": 3`), a many-to-many as a list of

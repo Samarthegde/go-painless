@@ -186,6 +186,10 @@ func FromModel(m *schema.ModelInfo) *ModelState {
 		if f.Related != nil {
 			mf.To = f.Related.Label()
 		}
+		if d, ok := f.Default.(schema.Date); ok {
+			// A migration file writes a date default as its YYYY-MM-DD string.
+			mf.Default = d.String()
+		}
 		ms.Fields = append(ms.Fields, mf)
 	}
 	for _, idx := range m.Indexes {
@@ -254,7 +258,7 @@ func resolveField(s *State, m *ModelState, f Field) (Field, error) {
 
 var knownTypes = map[FieldType]bool{
 	Auto: true, Varchar: true, Text: true, BigInt: true, Integer: true, SmallInt: true, Double: true,
-	Real: true, Boolean: true, Timestamp: true, ForeignKey: true, ManyToMany: true,
+	Real: true, Boolean: true, Timestamp: true, Date: true, ForeignKey: true, ManyToMany: true,
 }
 
 var onDeleteChoices = map[OnDelete]bool{
@@ -302,6 +306,10 @@ func checkField(f Field) error {
 		if f.Default != nil {
 			return fmt.Errorf("a Timestamp can't have a Default")
 		}
+	case Date:
+		if f.Default == TimestampNow {
+			return fmt.Errorf("a Date's Default must be a date such as 2026-01-02; %q is only a OneOffDefault", TimestampNow)
+		}
 	}
 	if f.OnDelete != "" && f.Type != ForeignKey {
 		return fmt.Errorf("OnDelete is only for ForeignKey")
@@ -310,13 +318,14 @@ func checkField(f Field) error {
 }
 
 // TimestampNow as the OneOffDefault of a Timestamp field fills existing rows
-// with the time the migration runs.
+// with the time the migration runs, and of a Date field with its date.
 const TimestampNow = "now"
 
 // normalizeValue converts a value for a column of type t, as written in a
 // migration file, to the type painless uses for it: string, int64, float64
 // or bool. A Timestamp one-off default stays a string: TimestampNow or an RFC
-// 3339 time. nil stays nil.
+// 3339 time. A Date value becomes its YYYY-MM-DD string, and a Date one-off
+// default may also be TimestampNow. nil stays nil.
 func normalizeValue(t FieldType, v any) (any, error) {
 	if v == nil {
 		return nil, nil
@@ -373,6 +382,18 @@ func normalizeValue(t FieldType, v any) (any, error) {
 			}
 		}
 		return nil, fmt.Errorf("%v (%T) is not %q or an RFC 3339 time such as 2026-01-02T15:04:05Z", v, v, TimestampNow)
+	case Date:
+		switch x := v.(type) {
+		case schema.Date:
+			if x.IsValid() {
+				return x.String(), nil
+			}
+		case string:
+			if _, err := schema.ParseDate(x); err == nil || x == TimestampNow {
+				return x, nil
+			}
+		}
+		return nil, fmt.Errorf("%v (%T) is not a date such as 2026-01-02", v, v)
 	default:
 		return nil, fmt.Errorf("is not supported on %s fields", t)
 	}

@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	painless "github.com/Samarthegde/go-painless"
 	"github.com/Samarthegde/go-painless/migrate"
+	"github.com/Samarthegde/go-painless/schema"
 )
 
 // answers is a questioner with answers scripted per question. It records
@@ -661,4 +663,74 @@ func TestUnregisteredAppsAreLeftAlone(t *testing.T) {
 	if err != nil || len(ms) != 0 {
 		t.Errorf("Changes = %v, %v; want no migrations", ms, err)
 	}
+}
+
+// Event has every kind of date field. It is not in testModels, so the
+// other tests' expected migrations stay as they are.
+type Event struct {
+	painless.Model
+	On    painless.Date
+	Ends  *painless.Date
+	Opens painless.Date `painless:"default=2026-01-01"`
+	Added painless.Date `painless:"auto_now_add"`
+}
+
+func eventState(t *testing.T) *migrate.State {
+	t.Helper()
+	r, err := schema.Build(schema.AppSpec{Label: "shop", Models: []any{Event{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return migrate.FromRegistry(r)
+}
+
+func TestDateFields(t *testing.T) {
+	empty := chain(t)
+	a := &migrate.Autodetector{Graph: empty, Models: eventState(t), Apps: []string{"shop"}, Questioner: &answers{}}
+	ms, err := a.Changes(nil, "")
+	if err != nil || len(ms) != 1 {
+		t.Fatalf("changes %v, err %v", ms, err)
+	}
+	checkMigration(t, ms[0], "shop", "0001_initial", nil, []migrate.Operation{
+		migrate.CreateModel{Name: "Event", Fields: []migrate.Field{
+			idField(),
+			{Name: "on", Type: migrate.Date},
+			{Name: "ends", Type: migrate.Date, Null: true},
+			{Name: "opens", Type: migrate.Date, Default: "2026-01-01"},
+			{Name: "added", Type: migrate.Date},
+		}},
+	})
+	before, err := empty.State(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plans, _, err := ms[0].Forwards(before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql := plans[0].Steps[0].SQL
+	for _, col := range []string{`"on" date NOT NULL`, `"ends" date NULL`, `"opens" date DEFAULT '2026-01-01' NOT NULL`, `"added" date NOT NULL`} {
+		if !strings.Contains(sql, col) {
+			t.Errorf("CREATE TABLE lacks %s:\n%s", col, sql)
+		}
+	}
+
+	// A time.Time field that becomes a painless.Date is altered.
+	existing := step{app: "shop", name: "0001_initial", ops: []migrate.Operation{
+		migrate.CreateModel{Name: "Event", Fields: []migrate.Field{
+			idField(),
+			{Name: "on", Type: migrate.Timestamp},
+			{Name: "ends", Type: migrate.Date, Null: true},
+			{Name: "opens", Type: migrate.Date, Default: "2026-01-01"},
+			{Name: "added", Type: migrate.Date},
+		}},
+	}}
+	a = &migrate.Autodetector{Graph: chain(t, existing), Models: eventState(t), Apps: []string{"shop"}, Questioner: &answers{}}
+	ms, err = a.Changes(nil, "")
+	if err != nil || len(ms) != 1 {
+		t.Fatalf("changes %v, err %v", ms, err)
+	}
+	checkMigration(t, ms[0], "shop", "0002_alter_event_on", []migrate.Dep{{App: "shop", Name: "0001_initial"}}, []migrate.Operation{
+		migrate.AlterField{Model: "Event", Field: migrate.Field{Name: "on", Type: migrate.Date}},
+	})
 }
