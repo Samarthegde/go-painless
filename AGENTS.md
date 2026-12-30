@@ -65,7 +65,8 @@ they skip with a message rather than fail.
 - In `rest`, hooks and actions raise rather than return errors (`Raise`, `Check`, `Must`), and
   the router recovers them; client errors are DRF's bodies, anything else a logged 500.
   Configuration mistakes are collected as `problem`s and reported all at once by `Handler`,
-  `URLPatterns.Handler` and `runserver`, never at request time.
+  `URLPatterns.Handler` and `runserver`. The one exception is what an overridden
+  `GetSerializer` returns per request: it is checked when used, and a bad one is a logged 500.
 - Tests: a package with database tests calls `pgtest.Main` from `TestMain` and gets its URL
   from `pgtest.URL(t)`. Tests in one package isolate themselves in a Postgres schema of their
   own (`schemaURL`). Expected values are written by hand from Django's behaviour, not copied

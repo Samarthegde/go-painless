@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"path"
 	"reflect"
 	"regexp"
@@ -384,15 +385,24 @@ func (h *handler) serveRoot(w http.ResponseWriter, req *http.Request) {
 		h.methodNotAllowed(w, req, []string{http.MethodGet, http.MethodHead})
 		return
 	}
+	out := make(object, len(h.routes))
+	for i, rt := range h.routes {
+		out[i] = member{rt.prefix, absoluteURL(req, h.base+"/"+rt.prefix+h.slash, "", "")}
+	}
+	writeJSON(w, h.log, http.StatusOK, out)
+}
+
+// absoluteURL returns a path on the request's host as an absolute URL, as
+// Django's build_absolute_uri does: https when TLS ended in this server,
+// else http, with the Host header as the client sent it. rawPath, when not
+// "", keeps the path's escaping.
+func absoluteURL(req *http.Request, path, rawPath, rawQuery string) string {
 	scheme := "http"
 	if req.TLS != nil {
 		scheme = "https"
 	}
-	out := make(object, len(h.routes))
-	for i, rt := range h.routes {
-		out[i] = member{rt.prefix, scheme + "://" + req.Host + h.base + "/" + rt.prefix + h.slash}
-	}
-	writeJSON(w, h.log, http.StatusOK, out)
+	u := url.URL{Scheme: scheme, Host: req.Host, Path: path, RawPath: rawPath, RawQuery: rawQuery}
+	return u.String()
 }
 
 // ServeHTTP serves the request. A path missing its trailing slash is

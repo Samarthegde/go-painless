@@ -4,7 +4,6 @@ import (
 	"math"
 	"math/big"
 	"net/http"
-	"net/url"
 	"strconv"
 )
 
@@ -201,10 +200,5 @@ func queryLink(r *Request, pairs ...string) string {
 			q.Set(pairs[i], pairs[i+1])
 		}
 	}
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-	u := url.URL{Scheme: scheme, Host: r.Host, Path: r.URL.Path, RawPath: r.URL.RawPath, RawQuery: q.Encode()}
-	return u.String()
+	return absoluteURL(r.Request, r.URL.Path, r.URL.RawPath, q.Encode())
 }

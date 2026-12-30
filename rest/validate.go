@@ -90,9 +90,9 @@ func asObject(data any) (map[string]any, error) {
 // fieldValue is the validated input of one field.
 type fieldValue struct {
 	field *painless.Field
-	// value is the Go value: string, int64, float64, bool or time.Time; an
-	// int64 id for a foreign key; []int64 for a many-to-many field; nil for
-	// NULL.
+	// value is the Go value: string, int64, float64, bool, time.Time or
+	// painless.Date; an int64 id for a foreign key; []int64 for a
+	// many-to-many field; nil for NULL.
 	value any
 }
 

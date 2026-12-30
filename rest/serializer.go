@@ -27,9 +27,9 @@ const allFieldsName = "__all__"
 // The options are model field names, such as in_stock or category,
 // separated by commas:
 //   - fields: the fields to include, in output order. __all__, or no fields
-//     tag, means every field: id, then the other fields in declaration
-//     order, then foreign keys, then many-to-many fields, as DRF orders
-//     them.
+//     tag, means every field: id, then the declared fields, then the
+//     other fields in declaration order, then foreign keys, then
+//     many-to-many fields, as DRF orders them.
 //   - exclude: fields left out of every field. It can't be combined with
 //     fields.
 //   - read_only_fields: output but never written from input. id, auto_now

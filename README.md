@@ -690,8 +690,8 @@ a `painless.DB`.
 
 Status codes and bodies are DRF 3.18's: `400 {"title": ["This field is required."]}`,
 `404 {"detail": "No Product matches the given query."}`, `405 {"detail": "Method \"PATCH\" not
-allowed."}`, `415`, a trailing-slash redirect, and `500 {"detail": "A server error occurred."}`
-with the details in the log only. A delete that a `protect` foreign key refuses is `409`.
+allowed."}`, `415` and a trailing-slash redirect. Server errors and refused protected deletes
+are answered differently from DRF; see below.
 
 ## Things that work differently
 
@@ -740,9 +740,17 @@ And in `rest`, compared with DRF:
 - **Parse errors say what Go's decoder says.** A malformed body gives DRF's
   `{"detail": "JSON parse error - ..."}`, with Go's message after the dash, not Python's.
 - **Unknown paths get a JSON 404**, `{"detail": "Not found."}`, where Django shows its HTML page.
+- **Server errors are JSON.** Any error that isn't an API error, and any other panic, gives
+  `500 {"detail": "A server error occurred."}`, with the details only in the log, where Django
+  shows its HTML 500 page.
+- **Protected deletes are 409.** A delete that a `protect` foreign key refuses gives
+  `409 {"detail": "Cannot delete: other objects still refer to it."}`, where DRF fails with a
+  500.
 - **The `Host` header isn't checked.** The API root and pagination links are built from the
   request's `Host`, as DRF's are, but there is no `ALLOWED_HOSTS`: run the API behind a proxy
-  or load balancer that sets `Host` to your own domain, or links can name a forged one.
+  or load balancer that sets `Host` to your own domain, or links can name a forged one. Links
+  say `https://` only when TLS ends in the Go server itself: behind a proxy that ends TLS, they
+  say `http://`, where Django would read `SECURE_PROXY_SSL_HEADER`.
 - **Not there yet:** authentication, permissions and throttling (wrap the handler in your own
   middleware, and read what it puts in `r.Context()`), the browsable API, nested serializers,
   writable declared fields, `SerializerMethodField`, `CursorPagination`, SearchFilter's `^`,
