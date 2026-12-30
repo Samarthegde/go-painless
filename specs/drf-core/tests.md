@@ -251,7 +251,11 @@ Both are built into Go, as in orm-core. `-race` catches per-request state kept o
   - **DjangoFilterBackend:**
     - `?in_stock=true` → only in-stock products
     - `?category=2` → only category 2
-    - `?in_stock=maybe` → `400 {"in_stock": ["Must be a valid boolean."]}`
+    - `?in_stock=maybe` → ignored, like django-filter's `BooleanWidget` (`?in_stock=FALSE` and
+      `?in_stock=0` filter; `?in_stock=yes` is ignored too)
+    - `?stock=abc` → `400 {"stock": ["Enter a number."]}`
+    - `?category=999` → `400 {"category": ["Select a valid choice. That choice is not one of the
+      available choices."]}`
     - `?colour=red` → ignored
   - **SearchFilter:**
     - `?search=red shoe` → rows where both words appear, each in title or body

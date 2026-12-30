@@ -349,8 +349,12 @@ exported accessor is added to the `painless` package) and behaves like DRF's
 - **Filter backends** run in the order of the viewset's `FilterBackends`, or else of
   `Settings.DefaultFilterBackends` (none by default, as in DRF), and read the viewset's tags.
 - **`DjangoFilterBackend`:** exact match on `filterset_fields`, foreign keys by id, as
-  django-filter's backend does for that list. Unknown parameters are ignored. A bad value gives
-  `400 {"in_stock": ["Must be a valid boolean."]}`.
+  django-filter's backend does for that list. Unknown parameters and empty values are ignored.
+  Values are read as django-filter's form fields read them: a boolean takes `true`, `false`, `1`
+  or `0` in any case, and any other value, such as `maybe`, means no filter (its
+  `BooleanWidget`); a bad number gives `400 {"stock": ["Enter a number."]}`; a foreign key id
+  with no row gives `400 {"category": ["Select a valid choice. That choice is not one of the
+  available choices."]}`.
 - **`SearchFilter`:** `?search=` is split like DRF: on spaces and commas, with quoted phrases kept
   whole and unquoted. A row matches when every term is in at least one of the `search_fields`
   (case-insensitive; `%` and `_` match literally). This needs OR, so the ORM gains minimal `Q`

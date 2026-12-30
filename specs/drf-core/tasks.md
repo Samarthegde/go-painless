@@ -1,6 +1,6 @@
 # Tasks
 
-Status: Building (spec revised for DRF's terms, and for DRF's declared-field order, accepted again on 2026-12-30)
+Status: Building (spec revised for DRF's terms, DRF's declared-field order and django-filter's value handling, accepted again on 2026-12-30)
 
 ## Tasks
 
@@ -61,7 +61,7 @@ the spec and accepted on 2026-12-30).
 - [x] T9: `PageNumberPagination` and `LimitOffsetPagination` with DRF's envelope, links and parameter handling; `Settings.DefaultPaginationClass` and the viewset's `PaginationClass` field with its tags (AC9)
   - Files: rest/pagination.go, rest/viewset.go, rest/router.go, rest/tags.go, rest/pagination_test.go
 - [ ] T10: `DjangoFilterBackend`, `SearchFilter` (DRF's term splitting, AND of ORs through `Q`) and `OrderingFilter`, reading the viewset's filter tags; `Settings.DefaultFilterBackends` and the viewset's `FilterBackends` field; the `ordering` tag ordering lists (AC10)
-  - Files: rest/filters.go, rest/viewset.go, rest/tags.go, rest/filters_test.go
+  - Files: rest/filters.go, rest/viewset.go, rest/tags.go, rest/filters_test.go, rest/router.go, queryset.go, queryset_test.go
 
 ### Phase 7: The example shop serves an API, and the docs explain it
 
