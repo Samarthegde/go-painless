@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"unicode/utf8"
 
 	painless "github.com/Samarthegde/go-painless"
 	"github.com/Samarthegde/go-painless/rest"
@@ -35,17 +36,24 @@ func (BookOut) ToRepresentation(r *rest.Request, b *Book) any {
 
 // ToInternal is DRF's to_internal_value: it reads the body with Decode and
 // raises DRF's errors. A partial update (PATCH) may leave name out, so the
-// field is a pointer and is required only otherwise.
+// field is a pointer and is required only otherwise. It checks what Book's
+// tags would, as a hand-written serializer must: Title is neither blank nor
+// longer than 200 characters.
 func (BookOut) ToInternal(r *rest.Request, b *Book) {
 	var in struct {
 		Name *string `json:"name"`
 	}
 	r.Decode(&in)
 	switch {
-	case in.Name != nil:
-		b.Title = *in.Name
-	case r.Action != "partial_update":
+	case in.Name == nil && r.Action != "partial_update":
 		rest.Raise(rest.FieldError("name", "This field is required."))
+	case in.Name == nil:
+	case *in.Name == "":
+		rest.Raise(rest.FieldError("name", "This field may not be blank."))
+	case utf8.RuneCountInString(*in.Name) > 200:
+		rest.Raise(rest.FieldError("name", "Ensure this field has no more than 200 characters."))
+	default:
+		b.Title = *in.Name
 	}
 }
 
