@@ -72,8 +72,9 @@ func (ModelSerializer[T]) modelInfo() (*painless.ModelInfo, error) { return pain
 // ValidationError's messages go under non_field_errors, as from Validate,
 // and a plain error is a 500. It gets none of the checks a ModelSerializer
 // makes from the model's tags before saving (blank, max_length, unique), so
-// it makes its own: a value the column refuses is a 500, except a unique
-// violation, which is a 400 under the model's field name.
+// it must make its own: a value the column refuses is a 500, except a unique
+// violation, which is a 400 under the model's field name, or under
+// non_field_errors for a UniqueTogether set.
 type Serializer[T any] interface {
 	// ToRepresentation returns obj as the value rendered to JSON, such as a
 	// struct with json tags.

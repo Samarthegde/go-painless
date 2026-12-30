@@ -10,8 +10,8 @@ import (
 	"github.com/Samarthegde/go-painless/rest"
 )
 
-// A project's urls.go includes each app's URLs under a prefix; an app's URLs
-// function registers its viewsets. The API root at /api/ lists both apps'.
+// A project's urls.go includes each app's URLs under a prefix, and each app
+// registers its own viewsets. Both apps here share one API root at /api/.
 func ExampleURLPatterns() {
 	urls := rest.URLPatterns(
 		rest.Include("api/", func(router *rest.Router) {

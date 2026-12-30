@@ -40,9 +40,9 @@ const maxTitle = 200
 
 // ToInternal is DRF's to_internal_value: it reads the body with Decode and
 // raises DRF's errors. A partial update (PATCH) may leave name out, so the
-// field is a pointer and is required only otherwise. Like DRF's CharField,
-// it trims the name and refuses one that is blank, longer than maxTitle or
-// holding a NUL, which Book's tags and Postgres would refuse.
+// field is a pointer and is required only otherwise. It trims the name and
+// refuses one that is blank, longer than maxTitle or holding a NUL, which
+// Book's tags and Postgres would refuse.
 func (BookOut) ToInternal(r *rest.Request, b *Book) {
 	var in struct {
 		Name *string `json:"name"`
