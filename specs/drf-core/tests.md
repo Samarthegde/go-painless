@@ -194,6 +194,13 @@ Both are built into Go, as in orm-core. `-race` catches per-request state kept o
     (`/api/products/featured/publish/`).
   - Hooks use `r.DB`, which is the transaction during writes.
   - A raise from a helper function the hook calls is answered the same way.
+  - `rest.ValidationError("Closed.")` raised from `PerformCreate` or an action → `400 ["Closed."]`
+    (a list, as DRF sends a view's error), while raised from the serializer's `Validate` →
+    `{"non_field_errors": ["Closed."]}`; nothing is saved by the create (actions run outside a
+    transaction, so an action's own writes are its to wrap).
+  - `rest.ValidationError()` with no message → DRF's `"Invalid input."`: `{"title": ["Invalid
+    input."]}` from `ValidateTitle`, `{"non_field_errors": ["Invalid input."]}` from `Validate`,
+    `["Invalid input."]` from `PerformCreate`.
   - `rest.Must(value, nil)` returns the value; `rest.Check(nil)` does nothing.
 
 ## AC7: hand-written Serializer

@@ -328,7 +328,9 @@ exported accessor is added to the `painless` package) and behaves like DRF's
   - A duplicate set gives `{"non_field_errors": ["The fields category, title must make a unique set."]}`.
   - A race that Postgres catches (`IntegrityError`) gets the same 400.
 - All field errors of one request are reported together. Errors raised by `Validate<Field>` go
-  under the field. Errors raised by `Validate` go under `non_field_errors`, unless they name
+  under the field, unless they name fields: those go under the fields they name, where DRF
+  would nest them under the hook's field (`{"stock": {"in_stock": [...]}}`), a difference the
+  README lists. Errors raised by `Validate` go under `non_field_errors`, unless they name
   fields.
 - `rest.Serializer[T]` is an interface (`ToRepresentation(r, obj) any` and `ToInternal(r, obj)`,
   which reads `r.Data`) for hand-written serializers whose JSON shape differs from the model,
@@ -371,6 +373,8 @@ exported accessor is added to the `painless` package) and behaves like DRF's
 | Case | Status | Body |
 |---|---|---|
 | Validation | 400 | `{"title": ["This field is required."], "non_field_errors": [...]}` |
+| Validation raised outside a serializer (an action, a `Perform*` hook, `GetQueryset`, a filter) | 400 | `["Closed."]`, the messages as a list, as DRF sends a view's `ValidationError` |
+| A `ValidationError` raised without a message | 400 | DRF's `"Invalid input."`, in the shape of where it was raised |
 | Empty body on a write | 400 | `{"non_field_errors": ["No data provided"]}` |
 | JSON array or other non-object body | 400 | `{"non_field_errors": ["Invalid data. Expected a dictionary, but got list."]}` |
 | Malformed JSON | 400 | `{"detail": "JSON parse error - <decoder message>"}` |

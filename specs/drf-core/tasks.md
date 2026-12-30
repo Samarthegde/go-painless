@@ -1,6 +1,6 @@
 # Tasks
 
-Status: Verifying (spec revised for DRF's terms, DRF's declared-field order, django-filter's value handling, and the review's spec corrections, accepted again on 2026-12-30)
+Status: Verifying (spec revised for DRF's terms, DRF's declared-field order, django-filter's value handling, the review's spec corrections, and DRF's error shapes outside serializers, accepted again on 2026-12-30)
 
 ## Tasks
 
@@ -95,7 +95,10 @@ fields) were given tests before this was recorded.
 - [x] AC5: rest/write_test.go TestRequestBodyErrors (400, 415), TestProtectedDelete (409),
   TestFailingHookLeavesNothingSaved (generic 500); rest/router_test.go 404 cases.
 - [x] AC6: rest/hooks_test.go, actions_test.go, raise_test.go: overrides, super calls,
-  detail and list actions, raised errors, the request's transaction.
+  detail and list actions, raised errors, the request's transaction. Validation raised outside
+  a serializer and without a message: hooks_test.go TestValidationErrorOutsideTheSerializer and
+  TestValidationErrorWithoutMessage, actions_test.go TestActionErrors (`["Bad helper."]`),
+  custom_test.go TestHandWrittenSerializer (`ToInternal` under `non_field_errors`).
 - [x] AC7: rest/custom_test.go TestHandWrittenSerializer.
 - [x] AC8: rest/resource_test.go: `Resource[T](Allow(...))` and `Allow` on `Register`.
 - [x] AC9: rest/pagination_test.go TestPageNumberPagination, TestLimitOffsetPagination,
