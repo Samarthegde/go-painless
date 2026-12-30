@@ -22,10 +22,10 @@ Status: Building
 
 ### Phase 3: Viewsets and serializers customise like DRF's class-based views
 
-- [ ] T6: Class-style wiring: `Register` takes a pointer, finds hook methods, wires the embedded type back so defaults call overrides and `v.ModelViewSet.X` is `super()`; serializer `Validate` and `Validate<Field>`; startup checks for wrong signatures, likely misspellings and unknown `Meta` names, all reported at once by `Handler()` (AC2, AC3, AC6)
-  - Files: rest/hooks.go, rest/viewset.go, rest/serializer.go, rest/router.go, rest/hooks_test.go, rest/checks_test.go
-- [ ] T7: `GetObject`, detail and list actions with `rest.Response`, hand-written `rest.Serializer[T]`, and inline options (`rest.Resource[T]`, `rest.Allow`, `rest.Filter`, `rest.Search`, `rest.Sort`, options on `Register` overriding `Meta()`) (AC6, AC7, AC8)
-  - Files: rest/viewset.go, rest/router.go, rest/resource.go, rest/serializer.go, rest/hooks.go, rest/errors.go, rest/actions_test.go, rest/custom_test.go, rest/resource_test.go
+- [x] T6: Class-style wiring: `Register` takes a pointer, finds hook methods, wires the embedded type back so defaults call overrides and `v.ModelViewSet.X` is `super()`; serializer `Validate` and `Validate<Field>`; startup checks for wrong signatures, likely misspellings and unknown `Meta` names, all reported at once by `Handler()` (AC2, AC3, AC6)
+  - Files: rest/hooks.go, rest/viewset.go, rest/serializer.go, rest/router.go, rest/hooks_test.go, rest/checks_test.go, rest/validate.go
+- [x] T7: `GetObject`, detail and list actions with `rest.Response`, hand-written `rest.Serializer[T]`, and inline options (`rest.Resource[T]`, `rest.Allow`, `rest.Filter`, `rest.Search`, `rest.Sort`, options on `Register` overriding `Meta()`) (AC6, AC7, AC8)
+  - Files: rest/viewset.go, rest/router.go, rest/resource.go, rest/serializer.go, rest/hooks.go, rest/errors.go, rest/actions_test.go, rest/custom_test.go, rest/resource_test.go, rest/router_test.go
 
 ### Phase 4: Lists paginate, filter, search and sort
 

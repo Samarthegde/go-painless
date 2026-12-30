@@ -97,7 +97,9 @@ type fieldValue struct {
 // related ids exist and unique values are not taken by a row other than the
 // one with id instanceID (0 for a new object). Keys that aren't writable
 // fields are ignored. Every field's error is reported together, as a
-// *ValidationErrors; any other error is a database failure.
+// *ValidationErrors returned with the values of the fields that are valid,
+// so their Validate<Field> hooks can still run; any other error is a
+// database failure.
 func (p *serializerPlan) toInternal(c *Context, data map[string]any, partial bool, instanceID int64) ([]fieldValue, error) {
 	var values []fieldValue
 	invalid := &ValidationErrors{}
@@ -155,7 +157,7 @@ func (p *serializerPlan) toInternal(c *Context, data map[string]any, partial boo
 		values = append(values, fieldValue{field: f, value: value})
 	}
 	if len(invalid.Fields) > 0 {
-		return nil, invalid
+		return values, invalid
 	}
 	return values, nil
 }

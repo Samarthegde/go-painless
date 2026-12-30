@@ -348,7 +348,7 @@ func TestHandlerReportsEveryProblem(t *testing.T) {
   lookupTypo.Meta: LookupField "sulg" is not a field of shop.Product
   lookupFloat.Meta: LookupField "price" is a double field; use an integer, string or foreign key field
   wrongModelSerializer.Meta: Serializer ModelSerializer[Tag] serializes shop.Tag, not shop.Product
-  notASerializer.Meta: Serializer string is not a serializer; embed rest.ModelSerializer[Product] in it
+  notASerializer.Meta: Serializer string is not a serializer; embed rest.ModelSerializer[Product] in it, or implement rest.Serializer[Product]
   badFieldsOnlySerializer.Meta: Fields has "titel", which is not a field of shop.Product. Choices are: body, category, created_at, display_title, id, in_stock, price, published_at, slug, stock, tags, title, updated_at
   productViewSet: this viewset value is already registered; give each prefix its own value, such as &productViewSet{}
   Settings: DB is required, such as the pool from painless.Connect

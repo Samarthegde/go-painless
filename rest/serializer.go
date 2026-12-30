@@ -50,6 +50,17 @@ type SerializerMeta struct {
 //	    return rest.SerializerMeta{Fields: rest.AllFields, ReadOnlyFields: []string{"in_stock"}}
 //	}
 //
+// Validation hooks are methods, like DRF's validate_<field> and validate:
+//
+//	// The value has the field's Go type ([]int64 for a many-to-many field).
+//	// The value returned is the one stored.
+//	func (s *ProductSerializer) ValidateTitle(c *rest.Context, title string) (string, error)
+//	// Checks the object with the input applied, once every field is valid.
+//	func (s *ProductSerializer) Validate(c *rest.Context, p *catalog.Product) error
+//
+// Register reports a hook with another signature, a Validate<Field> naming
+// no field the serializer writes, and names that look like misspelled hooks.
+//
 // Its JSON keys are the field names. A foreign key is its related id and a
 // many-to-many field a list of ids, like DRF's PrimaryKeyRelatedField, and
 // a datetime is ISO 8601 in UTC, as DRF prints it. A serializer keeps no
@@ -64,6 +75,34 @@ func (ModelSerializer[T]) Meta() SerializerMeta { return SerializerMeta{} }
 // modelInfo returns T's field information, and marks ModelSerializer and the
 // types that embed it.
 func (ModelSerializer[T]) modelInfo() (*painless.ModelInfo, error) { return painless.Info[T]() }
+
+// Serializer is implemented by hand-written serializers of model T, whose
+// JSON differs from the model's fields, like DRF's plain Serializer. Put a
+// value in Meta.Serializer in place of a ModelSerializer:
+//
+//	func (ProductOut) ToRepresentation(c *rest.Context, p *catalog.Product) (any, error) {
+//	    return productJSON{Name: p.Title, DisplayPrice: fmt.Sprintf("$%.2f", p.Price)}, nil
+//	}
+//
+//	func (ProductOut) ToInternal(c *rest.Context, data json.RawMessage, p *catalog.Product) error {
+//	    var in productInput
+//	    if err := json.Unmarshal(data, &in); err != nil { ... }
+//	    if in.Name == "" { return rest.FieldError("name", "This field is required.") }
+//	    p.Title = in.Name
+//	    return nil
+//	}
+//
+// Errors are answered as from any hook: ValidationError and FieldError with
+// 400, a plain error with 500.
+type Serializer[T any] interface {
+	// ToRepresentation returns obj as the value rendered to JSON, such as a
+	// struct with json tags.
+	ToRepresentation(c *Context, obj *T) (any, error)
+	// ToInternal reads the request's JSON object into obj: a new object
+	// holding the model's defaults for create, GetObject's object for
+	// update and partial_update, which c.Action names.
+	ToInternal(c *Context, data json.RawMessage, obj *T) error
+}
 
 // modelSerializer is implemented by ModelSerializer[T] and every type that
 // embeds it.
@@ -96,14 +135,16 @@ type serializerField struct {
 	*painless.Field
 	readOnly  bool
 	writeOnly bool
+	hook      string // the name of its Validate<Field> method, if the serializer has one
 }
 
 // serializerPlan is what a ModelSerializer does, worked out once from its
 // type and Meta.
 type serializerPlan struct {
-	name   string // the serializer's type name, for messages
-	info   *painless.ModelInfo
-	fields []serializerField // in output order
+	name     string // the serializer's type name, for messages
+	info     *painless.ModelInfo
+	fields   []serializerField // in output order
+	validate bool              // the serializer has a Validate method
 }
 
 // plans caches a plan per serializer type, for the serializers GetSerializer
@@ -211,7 +252,14 @@ func newPlan(name string, s modelSerializer) (*serializerPlan, []problem) {
 		ro := readOnly[n] || f.PrimaryKey || f.AutoNow || f.AutoNowAdd
 		p.fields = append(p.fields, serializerField{Field: f, readOnly: ro, writeOnly: writeOnly[n] && !ro})
 	}
-	return p, problems
+	if len(problems) > 0 {
+		return nil, problems
+	}
+	t := reflect.TypeOf(s)
+	if t.Kind() != reflect.Pointer {
+		return nil, []problem{{name, fmt.Sprintf("pass a pointer to the serializer, such as &%s{}", name)}}
+	}
+	return p, p.findHooks(t)
 }
 
 // defaultFieldOrder is DRF's order for fields = '__all__': the primary key,
