@@ -31,6 +31,30 @@ func TestOrdering(t *testing.T) {
 	}
 }
 
+func TestOrdered(t *testing.T) {
+	t.Cleanup(func() { registry.Store(nil) })
+	if err := Setup(catalogApp()); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		got  bool
+		want bool
+	}{
+		{"Meta ordering", Objects[Product](nil).Filter("price__gt", 1).Ordered(), true},
+		{"no Meta ordering", Objects[Tag](nil).Ordered(), false},
+		{"OrderBy with fields", Objects[Tag](nil).OrderBy("-name").Ordered(), true},
+		{"OrderBy() clears Meta ordering", Objects[Product](nil).OrderBy().Ordered(), false},
+		{"OrderBy() then OrderBy with fields", Objects[Product](nil).OrderBy().OrderBy("price").Ordered(), true},
+		{"unregistered model", Objects[time.Time](nil).Ordered(), false},
+	}
+	for _, tt := range tests {
+		if tt.got != tt.want {
+			t.Errorf("%s: Ordered() = %v; want %v", tt.name, tt.got, tt.want)
+		}
+	}
+}
+
 func TestReusingABaseQuerySet(t *testing.T) {
 	db := testDB(t)
 	seed(t, db)
