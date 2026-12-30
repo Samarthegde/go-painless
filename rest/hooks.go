@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
-	"time"
 
 	painless "github.com/Samarthegde/go-painless"
 	"github.com/Samarthegde/go-painless/schema"
@@ -288,6 +287,7 @@ func hookResult(f *painless.Field, rv reflect.Value) any {
 	case reflect.Bool:
 		return rv.Bool()
 	default:
-		return rv.Interface().(time.Time)
+		// time.Time or painless.Date, which setField stores as they are.
+		return rv.Interface()
 	}
 }

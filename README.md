@@ -731,6 +731,15 @@ And in `rest`, compared with DRF:
   or a `name:"..."` tag.
 - **Numbers print as Go prints them:** a float field holding 25 is `25`, where Python prints
   `25.0`.
+- **Writes run in a transaction.** Each create, update, partial update and destroy, with its
+  many-to-many links and `Perform*` hook, runs in one `painless.Atomic`, as DRF does only with
+  `ATOMIC_REQUESTS`. Extra actions run outside one: wrap their writes in `painless.Atomic`.
+- **Lists are always ordered.** A list with no ordering of its own (no `OrderBy`, `ordering`
+  tag or `Meta` ordering) is ordered by primary key, so pages don't shift. DRF returns
+  whatever order Postgres gives, and Django's paginator warns about it.
+- **Parse errors say what Go's decoder says.** A malformed body gives DRF's
+  `{"detail": "JSON parse error - ..."}`, with Go's message after the dash, not Python's.
+- **Unknown paths get a JSON 404**, `{"detail": "Not found."}`, where Django shows its HTML page.
 - **Not there yet:** authentication, permissions and throttling (wrap the handler in your own
   middleware, and read what it puts in `r.Context()`), the browsable API, nested serializers,
   writable declared fields, `SerializerMethodField`, `CursorPagination`, SearchFilter's `^`,

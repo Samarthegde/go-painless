@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"path"
 	"reflect"
 	"regexp"
 	"runtime/debug"
@@ -367,9 +368,11 @@ func (h *handler) serveRoot(w http.ResponseWriter, req *http.Request) {
 // ServeHTTP serves the request. A path missing its trailing slash is
 // redirected (301) to the one with it, query kept, like Django's
 // APPEND_SLASH, when that path has a route; a path with no route gets a
-// JSON 404.
+// JSON 404. Only a clean path is redirected this way: ServeMux redirects
+// one such as //evil.example/../api/products to its clean form itself, so
+// the Location never echoes a path a browser reads as another host's.
 func (h *handler) ServeHTTP(w http.ResponseWriter, req *http.Request) {
-	if h.slash == "/" && !strings.HasSuffix(req.URL.Path, "/") {
+	if p := req.URL.Path; h.slash == "/" && !strings.HasSuffix(p, "/") && path.Clean(p) == p {
 		withSlash := req.Clone(req.Context())
 		withSlash.URL.Path += "/"
 		if withSlash.URL.RawPath != "" {

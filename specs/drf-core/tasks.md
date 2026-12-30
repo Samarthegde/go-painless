@@ -129,9 +129,10 @@ rejected as reading like Go.)
 - Phase 4 (T15, T16, T17): `manage help` listing runserver and startapp, `runserver` with its
   startup lines, unapplied-migrations warning and port-in-use error, `startapp` and its
   refusals, `rest.Include` prefixes. You said continue on 2026-12-30 without trying it.
-- Phase 5 (T18, T19): `painless.Date` fields through migrate and the API (`listed_on`,
-  `sale_ends`), DRF's date format error, and declared `CategoryName`/`ParentName` fields in
-  create and list. You said continue on 2026-12-30 without trying it.
+- Phase 5 (T18, T19): `painless.Date` fields through migrate and the API, DRF's date format
+  error, and declared `CategoryName`/`ParentName` fields in create and list, as in the scratch
+  project's `ListedOn`/`SaleEnds` product (the example shop has no date field; the tests in
+  date_test.go, rest/declared_test.go and rest/validate_test.go cover them). You said continue on 2026-12-30 without trying it.
 - Phase 6 (T8, T9, T10): pagination envelopes and links, `?search=`, `?ordering=`,
   `?category=` and their errors over HTTP. You said continue on 2026-12-30 without trying it.
 - Phase 7 (T11, T12): the example shop's API under `runserver`, the README's API quick start
@@ -144,7 +145,18 @@ Before finishing, you explain the code in your own words, so you can own it. You
 
 ## Decision records
 
-None yet. One line per lasting decision, such as "- D1: docs/adr/0001-short-title.md".
+- D1: docs/adr/0005-api-layer-on-net-http-and-the-orm.md
+- D2: docs/adr/0006-rest-layer-in-its-own-package.md
+- D3: docs/adr/0007-viewsets-and-serializers-in-drf-class-style.md
+- D4: docs/adr/0008-model-serializers-from-orm-field-information.md
+- D5: docs/adr/0009-responses-match-drf-exactly.md
+- D6: docs/adr/0010-minimal-q-objects-in-the-orm.md
+- D7: none (not lasting: additions are backwards compatible)
+- D8: docs/adr/0011-hooks-raise-errors.md
+- D9: docs/adr/0012-filters-declared-on-the-viewset.md
+- D10: docs/adr/0013-django-project-layout-with-runserver.md
+- D11: docs/adr/0014-declared-serializer-fields-as-struct-fields.md
+- D12: docs/adr/0015-painless-date-for-date-columns.md
 
 ## Owner notes
 

@@ -278,3 +278,48 @@ func TestSerializerValidateHooks(t *testing.T) {
 		t.Errorf("PATCH price: %d %s; want 200 and the title untouched by ValidateTitle", rec.Code, rec.Body)
 	}
 }
+
+// dateHookSerializer validates both date fields of Sample.
+type dateHookSerializer struct {
+	ModelSerializer[Sample] `fields:"id,label,notes,big,int,medium,small,double,real,flag,at,day,day_ptr,category"`
+}
+
+// ValidateDay moves the date a day on, so the test sees the hook's value
+// stored.
+func (dateHookSerializer) ValidateDay(r *Request, d painless.Date) painless.Date {
+	return painless.DateOf(d.Time().AddDate(0, 0, 1))
+}
+
+func (*dateHookSerializer) ValidateDayPtr(r *Request, d *painless.Date) *painless.Date {
+	if d != nil && d.Year < 2000 {
+		Raise(ValidationError("Too old."))
+	}
+	return d
+}
+
+type dateHookViewSet struct {
+	ModelViewSet[Sample]
+	SerializerClass dateHookSerializer
+}
+
+func TestValidateHooksOnDateFields(t *testing.T) {
+	fx := newFixture(t)
+	r := NewRouter(Settings{DB: fx.db, Prefix: "/api"})
+	r.Register("samples", &dateHookViewSet{})
+	h, err := r.Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := func(dayPtr string) string {
+		return fx.fill(`{"label": "x", "notes": "x", "big": 1, "int": 1, "medium": 1, "small": 1, "double": 1, "real": 1,
+			"flag": true, "at": "2026-01-02T03:04:05Z", "day": "2026-01-31", "day_ptr": ` + dayPtr + `, "category": $lamps}`)
+	}
+	rec := do(h, "POST", "/api/samples/", body(`"2026-03-04"`))
+	if rec.Code != 201 || !strings.Contains(rec.Body.String(), `"day":"2026-02-01","day_ptr":"2026-03-04"`) {
+		t.Errorf("POST with both dates: %d %s; want 201 with the day the hook returned", rec.Code, rec.Body)
+	}
+	if rec := do(h, "POST", "/api/samples/", body("null")); rec.Code != 201 || !strings.Contains(rec.Body.String(), `"day_ptr":null`) {
+		t.Errorf("POST with a null day_ptr: %d %s; want 201", rec.Code, rec.Body)
+	}
+	expect(t, do(h, "POST", "/api/samples/", body(`"1999-12-31"`)), 400, `{"day_ptr": ["Too old."]}`)
+}

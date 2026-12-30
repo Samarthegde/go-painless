@@ -209,6 +209,17 @@ func TestTrailingSlash(t *testing.T) {
 		}
 	}
 
+	// A path that isn't clean is never echoed back: //evil.example/... would
+	// send a browser to another host. ServeMux redirects it to a path on
+	// this host instead.
+	for _, raw := range []string{"//evil.example/../api/products", "//evil.example/%2e%2e/api/products", "/api//products"} {
+		rec := do(h, "GET", raw, "")
+		loc := rec.Header().Get("Location")
+		if loc == "" || !strings.HasPrefix(loc, "/") || strings.HasPrefix(loc, "//") || strings.HasPrefix(loc, "/\\") {
+			t.Errorf("GET %s: %d Location %q; want a redirect to a path on this host", raw, rec.Code, loc)
+		}
+	}
+
 	flat := apiHandler(t, db, func(s *Settings) { s.NoTrailingSlash = true })
 	if rec := do(flat, "GET", "/api/products", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), "Desk Lamp") {
 		t.Errorf("NoTrailingSlash: GET /api/products: %d %s; want 200 with the list", rec.Code, rec.Body)
