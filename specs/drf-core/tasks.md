@@ -72,20 +72,51 @@ the spec and accepted on 2026-12-30).
 
 ## Results
 
-- [ ] AC1:
-- [ ] AC2:
-- [ ] AC3:
-- [ ] AC4:
-- [ ] AC5:
-- [ ] AC6:
-- [ ] AC7:
-- [ ] AC8:
-- [ ] AC9:
-- [ ] AC10:
-- [ ] AC11:
-- [ ] AC12:
-- [ ] AC13:
-- [ ] AC14:
+Run on 2026-12-30: `go test -race ./...` passes in every package (root, examples/shop,
+internal/pgtest, migrate, rest, schema) and `go vet ./... && test -z "$(gofmt -l .)"` is clean.
+Each tests.md expectation was mapped to the test that asserts it; the gaps found
+(search_fields with an unknown name, an HTTP list with tags under the query counter,
+`runserver 0.0.0.0:9000`, `help` without `startapp`, and `sqlmigrate`/`makemigrations` on date
+fields) were given tests before this was recorded.
+
+- [x] AC1: rest/serializer_test.go TestRepresentEveryType, TestRepresentMetaOptions,
+  TestListOverHTTPWithoutQueryPerRow (20 products with tags = the queries of 2);
+  rest/write_test.go TestEveryTypeRoundTrip (POST then GET, dates, NULL pointers, `[]` tags);
+  rest/validate_test.go TestEveryTypeInput, TestDateInput (`2026-1-2`, DRF's date message).
+- [x] AC2: rest/validate_test.go TestValidationMessages (every message in tests.md, full
+  bodies); rest/write_test.go TestUniqueChecks, TestConcurrentCreatesOfOneTitle (one 201, one
+  400); rest/hooks_test.go TestSerializerValidateHooks.
+- [x] AC3: rest/checks_test.go, router_test.go TestHandlerReportsEveryProblem,
+  resource_test.go TestOptionProblems, tags_test.go, declared_test.go TestDeclaredFieldProblems,
+  actions_test.go TestActionProblems, filters_test.go TestFilterBackendProblems,
+  pagination_test.go TestPaginationClassProblems: one error listing every problem.
+- [x] AC4: rest/router_test.go TestListAndRetrieve, TestMethodNotAllowed, TestTrailingSlash,
+  TestHead; rest/write_test.go TestCreateRetrieveUpdateDestroy, TestPutToMissingObject.
+- [x] AC5: rest/write_test.go TestRequestBodyErrors (400, 415), TestProtectedDelete (409),
+  TestFailingHookLeavesNothingSaved (generic 500); rest/router_test.go 404 cases.
+- [x] AC6: rest/hooks_test.go, actions_test.go, raise_test.go: overrides, super calls,
+  detail and list actions, raised errors, the request's transaction.
+- [x] AC7: rest/custom_test.go TestHandWrittenSerializer.
+- [x] AC8: rest/resource_test.go: `Resource[T](Allow(...))` and `Allow` on `Register`.
+- [x] AC9: rest/pagination_test.go TestPageNumberPagination, TestLimitOffsetPagination,
+  TestNoPaginationAndEmptyPages (45 products; envelope, links, lenient parameters).
+- [x] AC10: rest/filters_test.go (all three backends, the ordering tag, backend choice,
+  filters with pagination, injection as text); q_test.go TestWhereWithQObjects, TestQErrors,
+  TestQValuesAreParameters.
+- [ ] AC11: automated part passes: examples/shop/api_test.go TestShopAPI (runserver of the
+  shop's manage.go: create, pagination, search, ordering, validation errors, the action) and
+  shop_test.go TestShop; the README's API quick start was followed from scratch by Claude with
+  the outputs shown. Waiting for your `checked AC11` after following it yourself.
+- [x] AC12: manage_test.go TestManageHelpListsAddedCommands, TestManageRunsAddedCommand;
+  rest/commands_test.go (runserver lines, unapplied-migrations warning, SystemCheckError, no
+  DATABASE_URL, port in use, 0.0.0.0:9000; startapp files compiled in a temporary module and
+  its refusals); rest/urls_test.go TestIncludeServesEachAppUnderItsPrefix.
+- [x] AC13: rest/declared_test.go (sources through two foreign keys, null parent, Python str(),
+  ignored in input, 20 vs 2 queries, explicit fields and name tags).
+- [x] AC14: date_test.go TestDateFieldsSaveAndReadBack, TestDateLookups, TestParseDateAndString,
+  TestDateDefaultIsCheckedAtStartup; manage_test.go TestManageCommandsOnDateFields (sqlmigrate
+  shows date columns; makemigrations alters time.Time to Date); migrate autodetector and
+  writer tests (migrate.Date in files that compile and replay).
 
 ## Not checked by you
 
@@ -103,6 +134,9 @@ rejected as reading like Go.)
   create and list. You said continue on 2026-12-30 without trying it.
 - Phase 6 (T8, T9, T10): pagination envelopes and links, `?search=`, `?ordering=`,
   `?category=` and their errors over HTTP. You said continue on 2026-12-30 without trying it.
+- Phase 7 (T11, T12): the example shop's API under `runserver`, the README's API quick start
+  (steps 9–14) and its DRF tables. You said continue on 2026-12-30 without trying it; AC11
+  still needs your `checked AC11`.
 
 ## Explained by you
 

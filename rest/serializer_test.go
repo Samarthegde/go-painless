@@ -3,6 +3,7 @@ package rest
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -172,6 +173,34 @@ func TestReadOnlyAndWriteOnlyFlags(t *testing.T) {
 	}
 	if want := []string{"body", "stock"}; !slices.Equal(writeOnly, want) {
 		t.Errorf("write-only fields %v; want %v", writeOnly, want)
+	}
+}
+
+func TestListOverHTTPWithoutQueryPerRow(t *testing.T) {
+	db := testDB(t)
+	lamps := save(t, db, &Category{Name: "Lamps"})
+	red := save(t, db, &Tag{Name: "red"})
+	blue := save(t, db, &Tag{Name: "blue"})
+	counted, counter := counting(t, db)
+	h := apiHandler(t, counted, nil)
+	add := func(from, to int) {
+		for i := from; i < to; i++ {
+			newProduct(t, db, fmt.Sprintf("Lamp %02d", i), lamps.ID, red.ID, blue.ID)
+		}
+	}
+	list := func(n int) int64 {
+		return counter.queries(func() {
+			rec := do(h, "GET", "/api/products/", "")
+			if rec.Code != http.StatusOK || strings.Count(rec.Body.String(), fmt.Sprintf(`"tags":[%d,%d]`, red.ID, blue.ID)) != n {
+				t.Fatalf("list of %d: %d %.200s", n, rec.Code, rec.Body)
+			}
+		})
+	}
+	add(0, 2)
+	two := list(2)
+	add(2, 20)
+	if twenty := list(20); twenty != two {
+		t.Errorf("GET /api/products/ with 20 products took %d queries and with 2 took %d; want the same", twenty, two)
 	}
 }
 

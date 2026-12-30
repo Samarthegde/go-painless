@@ -159,13 +159,12 @@ func TestRunserverWarnsAboutUnappliedMigrations(t *testing.T) {
 func TestRunserverListensOnTheAddressGiven(t *testing.T) {
 	db := testDB(t)
 	out := &syncBuffer{}
-	_, addr := startServer(t, URLPatterns(Include("api/", catalogURLs)), commandEnv(out, t.TempDir(), db.Config().ConnString(), initialMigrations(t)), out, "0.0.0.0:0")
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil || host != "0.0.0.0" {
-		t.Fatalf("printed address %q; want 0.0.0.0 and its port", addr)
+	_, addr := startServer(t, URLPatterns(Include("api/", catalogURLs)), commandEnv(out, t.TempDir(), db.Config().ConnString(), initialMigrations(t)), out, "0.0.0.0:9000")
+	if addr != "0.0.0.0:9000" {
+		t.Fatalf("printed address %q; want 0.0.0.0:9000", addr)
 	}
-	if status, _ := get(t, "http://127.0.0.1:"+port+"/api/products/"); status != http.StatusOK {
-		t.Errorf("GET /api/products/ on 0.0.0.0's port: status %d", status)
+	if status, _ := get(t, "http://127.0.0.1:9000/api/products/"); status != http.StatusOK {
+		t.Errorf("GET /api/products/ on port 9000: status %d", status)
 	}
 
 	for arg, want := range map[string]string{

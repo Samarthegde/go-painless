@@ -98,8 +98,8 @@ func TestManageUsage(t *testing.T) {
 func TestManageHelpListsAddedCommands(t *testing.T) {
 	noop := func(context.Context, CommandEnv, []string) error { return nil }
 	m := newManager(t, migrate.NewRegistry(), "", "")
-	if _, out, _ := runManager(m, "help"); strings.Contains(out, "runserver") {
-		t.Errorf("help without added commands lists runserver:\n%s", out)
+	if _, out, _ := runManager(m, "help"); strings.Contains(out, "runserver") || strings.Contains(out, "startapp") {
+		t.Errorf("help without added commands lists runserver or startapp:\n%s", out)
 	}
 	m = newManager(t, migrate.NewRegistry(), "", "", library(),
 		Commands{
@@ -307,6 +307,46 @@ func noteMigrations(t *testing.T) *migrate.Registry {
 		},
 	})
 	return r
+}
+
+func TestManageCommandsOnDateFields(t *testing.T) {
+	m := newManager(t, initialMigrations(t, catalogApp()), "", "", catalogApp())
+	code, out, errOut := runManager(m, "sqlmigrate", "catalog", "0001")
+	if code != 0 {
+		t.Fatalf("sqlmigrate: status %d, stderr %q", code, errOut)
+	}
+	for _, col := range []string{`"listed_on" date NOT NULL`, `"ends" date NULL`, `"opens" date DEFAULT '2026-01-01' NOT NULL`, `"added_on" date NOT NULL`} {
+		if !strings.Contains(out, col) {
+			t.Errorf("sqlmigrate lacks %s:\n%s", col, out)
+		}
+	}
+
+	// Migrations where listed_on was a time.Time: makemigrations alters it
+	// to the painless.Date the model now has.
+	g, err := initialMigrations(t, catalogApp()).Graph()
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial := *g.Migration(migrate.Dep{App: "catalog", Name: "0001_initial"})
+	initial.Operations = slices.Clone(initial.Operations)
+	for i, op := range initial.Operations {
+		if cm, ok := op.(migrate.CreateModel); ok && cm.Name == "Event" {
+			cm.Fields = slices.Clone(cm.Fields)
+			for j := range cm.Fields {
+				if cm.Fields[j].Name == "listed_on" {
+					cm.Fields[j].Type = migrate.Timestamp
+				}
+			}
+			initial.Operations[i] = cm
+		}
+	}
+	timestamps := migrate.NewRegistry()
+	timestamps.Register("catalog", initial)
+	m = newManager(t, timestamps, "", "", catalogApp())
+	code, out, errOut = runManager(m, "makemigrations", "--dry-run", "catalog")
+	if code != 0 || !strings.Contains(out, "0002_alter_event_listed_on.go\n    - Alter field listed_on on Event\n") {
+		t.Errorf("makemigrations after time.Time became painless.Date: status %d, stdout %q, stderr %q", code, out, errOut)
+	}
 }
 
 func TestSqlmigrate(t *testing.T) {

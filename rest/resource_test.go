@@ -94,7 +94,7 @@ func TestAllowOverridesHTTPMethodNames(t *testing.T) {
 }
 
 type unknownListFields struct {
-	ModelViewSet[Product] `filterset_fields:"colour,tags" search_fields:"title,title,price" ordering_fields:"-price,tags" ordering:"-tags,secret" http_method_names:"get,fetch"`
+	ModelViewSet[Product] `filterset_fields:"colour,tags" search_fields:"title,title,price,colour" ordering_fields:"-price,tags" ordering:"-tags,secret" http_method_names:"get,fetch"`
 }
 
 func TestOptionProblems(t *testing.T) {
@@ -108,6 +108,7 @@ func TestOptionProblems(t *testing.T) {
   unknownListFields: http_method_names has "fetch", which is not one of get, post, put, patch, delete
   unknownListFields: filterset_fields has "colour", which is not a field of shop.Product. ` + choices + `
   unknownListFields: search_fields lists "title" twice
+  unknownListFields: search_fields has "colour", which is not a field of shop.Product. ` + choices + `
   unknownListFields: ordering_fields has "-price", which is not a field of shop.Product. ` + choices + `
   unknownListFields: ordering has "secret", which is not a field of shop.Product. ` + choices + `
   unknownListFields: search_fields has "price", a double field; search only string fields
