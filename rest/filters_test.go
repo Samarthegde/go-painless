@@ -45,6 +45,14 @@ type defaultOrderingFieldsViewSet struct {
 	FilterBackends  struct{ OrderingFilter }
 }
 
+// customOrderingViewSet serializes by hand, so OrderingFilter can't know
+// which fields clients see: only its ordering tag orders the list.
+type customOrderingViewSet struct {
+	ModelViewSet[Product] `ordering:"-price"`
+	SerializerClass       productOut
+	FilterBackends        struct{ OrderingFilter }
+}
+
 // searchOnlyViewSet runs only SearchFilter, with its parameter renamed, and
 // orders by its tag without OrderingFilter.
 type searchOnlyViewSet struct {
@@ -113,8 +121,7 @@ func newFilterFixture(t *testing.T, settings Settings) *filterFixture {
 	for _, tag := range []string{"zinc", "amber", "moss"} {
 		save(t, db, &Tag{Name: tag})
 	}
-	settings.DB, settings.Prefix = db, "/api"
-	r := NewRouter(settings)
+	r := NewRouter(db, "/api", settings)
 	r.Register("filtered", &filteredViewSet{})
 	r.Register("meta-ordered", &metaOrderedViewSet{})
 	r.Register("tags", &tagOrderingViewSet{})
@@ -122,6 +129,7 @@ func newFilterFixture(t *testing.T, settings Settings) *filterFixture {
 	r.Register("search-only", &searchOnlyViewSet{})
 	r.Register("user-ordered", &userOrderedViewSet{})
 	r.Register("default-backends", &defaultBackendsViewSet{})
+	r.Register("custom-ordering", &customOrderingViewSet{})
 	h, err := r.Handler()
 	if err != nil {
 		t.Fatal(err)
@@ -267,7 +275,10 @@ func TestOrderingFilter(t *testing.T) {
 		// No ordering_fields: the serializer's readable fields, not the write-only stock.
 		"/api/default-ordering-fields/?ordering=-title": {"Shoe Rack", "Sale: 50% Off", "Red Shoe", "Red Hat", "Blue Shoe", "500 Sign"},
 		"/api/default-ordering-fields/?ordering=stock":  byTitle,
-		"/api/default-ordering-fields/?ordering=price":  {"Sale: 50% Off", "500 Sign", "Red Hat", "Blue Shoe", "Red Shoe", "Shoe Rack"},
+		// A hand-written serializer: no client-chosen field, so ?ordering= gives the tag's order.
+		"/api/custom-ordering/?ordering=title":         {"Shoe Rack", "Red Shoe", "Blue Shoe", "Red Hat", "500 Sign", "Sale: 50% Off"},
+		"/api/custom-ordering/?ordering=-stock":        {"Shoe Rack", "Red Shoe", "Blue Shoe", "Red Hat", "500 Sign", "Sale: 50% Off"},
+		"/api/default-ordering-fields/?ordering=price": {"Sale: 50% Off", "500 Sign", "Red Hat", "Blue Shoe", "Red Shoe", "Shoe Rack"},
 	} {
 		if got := fx.names(t, target); !slices.Equal(got, want) {
 			t.Errorf("%s = %q; want %q", target, got, want)

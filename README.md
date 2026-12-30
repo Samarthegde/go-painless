@@ -740,6 +740,9 @@ And in `rest`, compared with DRF:
 - **Parse errors say what Go's decoder says.** A malformed body gives DRF's
   `{"detail": "JSON parse error - ..."}`, with Go's message after the dash, not Python's.
 - **Unknown paths get a JSON 404**, `{"detail": "Not found."}`, where Django shows its HTML page.
+- **The `Host` header isn't checked.** The API root and pagination links are built from the
+  request's `Host`, as DRF's are, but there is no `ALLOWED_HOSTS`: run the API behind a proxy
+  or load balancer that sets `Host` to your own domain, or links can name a forged one.
 - **Not there yet:** authentication, permissions and throttling (wrap the handler in your own
   middleware, and read what it puts in `r.Context()`), the browsable API, nested serializers,
   writable declared fields, `SerializerMethodField`, `CursorPagination`, SearchFilter's `^`,

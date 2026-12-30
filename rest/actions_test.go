@@ -101,7 +101,7 @@ func actionFixture(t *testing.T) *fixture {
 	t.Helper()
 	fx := newFixture(t)
 	log, _ := testLogger()
-	r := NewRouter(Settings{DB: fx.db, Prefix: "/api", Logger: log})
+	r := NewRouter(fx.db, "/api", Settings{Logger: log})
 	r.Register("products", &actionViewSet{})
 	r.Register("checked", &checkedActionViewSet{})
 	r.Register("tags", &readOnlyActions{})
@@ -171,7 +171,7 @@ func TestActionDoesNotShadowDetailActionsOfItsSlug(t *testing.T) {
 func TestActionErrors(t *testing.T) {
 	fx := newFixture(t)
 	log, logged := testLogger()
-	r := NewRouter(Settings{DB: fx.db, Prefix: "/api", Logger: log})
+	r := NewRouter(fx.db, "/api", Settings{Logger: log})
 	r.Register("products", &actionViewSet{})
 	h, err := r.Handler()
 	if err != nil {

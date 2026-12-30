@@ -66,7 +66,7 @@ type customViewSet struct {
 func TestHandWrittenSerializer(t *testing.T) {
 	fx := newFixture(t)
 	log, _ := testLogger()
-	r := NewRouter(Settings{DB: fx.db, Prefix: "/api", Logger: log})
+	r := NewRouter(fx.db, "/api", Settings{Logger: log})
 	r.Register("products", &customViewSet{})
 	h, err := r.Handler()
 	if err != nil {

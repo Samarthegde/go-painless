@@ -49,13 +49,13 @@ func (v *panickingCreate) PerformCreate(r *Request, p *Product) {
 // writeHandler returns a router on db with a viewset of each test model.
 func writeHandler(t *testing.T, db painless.DB, change func(*Settings)) http.Handler {
 	t.Helper()
-	s := Settings{DB: db, Prefix: "/api"}
+	s := Settings{}
 	if change != nil {
 		change(&s)
 	}
 	log, _ := testLogger()
 	s.Logger = log
-	r := NewRouter(s)
+	r := NewRouter(db, "/api", s)
 	r.Register("products", &productViewSet{})
 	r.Register("categories", &categoryViewSet{})
 	r.Register("samples", &sampleViewSet{})
@@ -229,7 +229,7 @@ func TestWritesWithoutTrailingSlashAndWithLookupField(t *testing.T) {
 	if rec := do(flat, "POST", "/api/products", body); rec.Code != 201 {
 		t.Fatalf("POST /api/products: %d %s", rec.Code, rec.Body)
 	}
-	r := NewRouter(Settings{DB: db, Prefix: "/api"})
+	r := NewRouter(db, "/api", Settings{})
 	r.Register("products", &slugViewSet{})
 	h, err := r.Handler()
 	if err != nil {
@@ -523,7 +523,7 @@ func TestServerErrorsAreLogged(t *testing.T) {
 	db := testDB(t)
 	lamps := save(t, db, &Category{Name: "Lamps"})
 	log, logged := testLogger()
-	r := NewRouter(Settings{DB: db, Prefix: "/api", Logger: log})
+	r := NewRouter(db, "/api", Settings{Logger: log})
 	r.Register("panicking", &panickingCreate{})
 	h, err := r.Handler()
 	if err != nil {

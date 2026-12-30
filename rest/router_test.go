@@ -26,11 +26,11 @@ type slugViewSet struct {
 // registered. change, when given, adjusts the settings first.
 func apiHandler(t *testing.T, db painless.DB, change func(*Settings)) http.Handler {
 	t.Helper()
-	s := Settings{DB: db, Prefix: "/api"}
+	s := Settings{}
 	if change != nil {
 		change(&s)
 	}
-	r := NewRouter(s)
+	r := NewRouter(db, "/api", s)
 	r.Register("products", &productViewSet{})
 	r.Register("tags", &tagViewSet{})
 	h, err := r.Handler()
@@ -187,7 +187,14 @@ func TestAPIRoot(t *testing.T) {
 	apiHandler(t, db, nil).ServeHTTP(rec, req)
 	expect(t, rec, 200, `{"products":"https://example.com/api/products/","tags":"https://example.com/api/tags/"}`)
 
-	rec = do(apiHandler(t, db, func(s *Settings) { s.Prefix = "" }), "GET", "/", "")
+	root := NewRouter(db, "", Settings{})
+	root.Register("products", &productViewSet{})
+	root.Register("tags", &tagViewSet{})
+	rootHandler, err := root.Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = do(rootHandler, "GET", "/", "")
 	expect(t, rec, 200, `{"products":"http://example.com/products/","tags":"http://example.com/tags/"}`)
 }
 
@@ -237,7 +244,7 @@ func TestLookupField(t *testing.T) {
 	if _, err := db.Exec(context.Background(), `UPDATE shop_product SET slug = 'desk-lamp' WHERE id = $1`, p.ID); err != nil {
 		t.Fatal(err)
 	}
-	r := NewRouter(Settings{DB: db, Prefix: "/api"})
+	r := NewRouter(db, "/api", Settings{})
 	r.Register("products", &slugViewSet{})
 	h, err := r.Handler()
 	if err != nil {
@@ -333,7 +340,7 @@ func offlineDB(t *testing.T) *pgxpool.Pool {
 
 func TestHandlerReportsEveryProblem(t *testing.T) {
 	shared := &productViewSet{}
-	r := NewRouter(Settings{Prefix: "api"})
+	r := NewRouter(nil, "api", Settings{})
 	r.Register("products", &productViewSet{})
 	r.Register("products", &productViewSet{})
 	r.Register("/tags/", &tagViewSet{})
@@ -363,15 +370,15 @@ func TestHandlerReportsEveryProblem(t *testing.T) {
   notASerializer.SerializerClass: string is not a serializer; embed rest.ModelSerializer[Product] in it, or implement rest.Serializer[Product]
   badFieldsOnlySerializer: fields has "titel", which is not a field of shop.Product. Choices are: body, category, created_at, display_title, id, in_stock, price, published_at, slug, stock, tags, title, updated_at
   productViewSet: this viewset value is already registered; give each prefix its own value, such as &productViewSet{}
-  Settings: DB is required, such as the pool from painless.Connect
-  Settings: Prefix "api" must be a path such as /api, of letters, digits, _, ., ~ and -`
+  NewRouter: db is required, such as the pool from painless.Connect
+  NewRouter: the prefix "api" must be a path such as /api, of letters, digits, _, ., ~ and -`
 	if err.Error() != want {
 		t.Errorf("error\n%s\nwant\n%s", err, want)
 	}
 }
 
 func TestHandlerWithoutProblems(t *testing.T) {
-	r := NewRouter(Settings{DB: offlineDB(t), Prefix: "/api/v1/"})
+	r := NewRouter(offlineDB(t), "/api/v1/", Settings{})
 	r.Register("products", &slugViewSet{})
 	r.Register("shop/tags", &tagViewSet{})
 	h, err := r.Handler()
@@ -380,4 +387,24 @@ func TestHandlerWithoutProblems(t *testing.T) {
 	}
 	expect(t, do(h, "GET", "/api/v1/", ""), 200,
 		`{"products":"http://example.com/api/v1/products/","shop/tags":"http://example.com/api/v1/shop/tags/"}`)
+}
+
+// nestedActionViewSet's detail action c makes /api/a/{lookup}/c/, which
+// matches the same paths as a/b's detail URL /api/a/b/{lookup}/.
+type nestedActionViewSet struct {
+	ModelViewSet[Product]
+	_ Action `action:"C" detail:"true"`
+}
+
+func (*nestedActionViewSet) C(r *Request) Response { return Response{} }
+
+func TestNestedPrefixConflictIsAProblem(t *testing.T) {
+	got := handlerError(t, func(r *Router) {
+		r.Register("a", &nestedActionViewSet{})
+		r.Register("a/b", &productViewSet{})
+	})
+	want := `  Register("a/b"): its URL /api/a/b/{lookup}/{$} matches the same paths as /api/a/{lookup}/c/{$}; use prefixes that don't nest, such as a and a-b`
+	if !strings.Contains(got, want) {
+		t.Errorf("Handler's error:\n%s\nwant it to contain:\n%s", got, want)
+	}
 }

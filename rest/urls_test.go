@@ -81,13 +81,11 @@ func TestURLPatternsReportsEveryProblem(t *testing.T) {
 		Include("api/", misconfigured),
 		Include("v4/", misconfigured),
 		Include("v4/", func(router *Router) { router.Register("bad prefix/", &productViewSet{}) }),
-	).Handler(offlineDB(t), Settings{DB: offlineDB(t), Prefix: "/api"})
+	).Handler(offlineDB(t), Settings{})
 	if err == nil {
 		t.Fatal("Handler returned no error")
 	}
 	want := `painless: the API is misconfigured:
-  Settings: leave DB empty with URLPatterns; the database is Handler's db argument
-  Settings: leave Prefix empty with URLPatterns; each app's path is its Include prefix
   Include("api"): the prefix must be a path ending in /, such as api/ or api/v1/, or "" for the root
   Include("/v2/"): the prefix must be a path ending in /, such as api/ or api/v1/, or "" for the root
   Include("v3/"): the URLs function is nil
@@ -103,7 +101,7 @@ func TestURLPatternsReportsEveryProblem(t *testing.T) {
 		t.Errorf("no patterns: error %v", err)
 	}
 	if _, err := URLPatterns(Include("api/", catalogURLs)).Handler(nil, Settings{}); err == nil ||
-		!strings.Contains(err.Error(), "Handler: db is required, such as the pool from painless.Connect") || strings.Contains(err.Error(), "Settings: DB") {
+		!strings.Contains(err.Error(), "Handler: db is required, such as the pool from painless.Connect") || strings.Contains(err.Error(), "NewRouter: db") {
 		t.Errorf("no database: error %v", err)
 	}
 }

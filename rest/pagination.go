@@ -180,6 +180,9 @@ func positiveInt(s string, strict bool, cutoff int) (int, bool) {
 		return cutoff, true
 	}
 	if !n.IsInt64() || n.Int64() > math.MaxInt32 {
+		// Python's int has no limit, but a page size, limit or offset that
+		// large already reaches past any table; capping it keeps offset+limit
+		// and the SQL's LIMIT and OFFSET from overflowing.
 		return math.MaxInt32, true
 	}
 	return int(n.Int64()), true

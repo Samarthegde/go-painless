@@ -105,7 +105,7 @@ type fullyTaggedViewSet struct {
 func (*fullyTaggedViewSet) Publish(*Request) Response { return Response{} }
 
 func TestValidTagsPassTheChecks(t *testing.T) {
-	r := NewRouter(Settings{DB: offlineDB(t), Prefix: "/api"})
+	r := NewRouter(offlineDB(t), "/api", Settings{})
 	r.Register("products", &fullyTaggedViewSet{})
 	if _, err := r.Handler(); err != nil {
 		t.Fatal(err)
@@ -147,7 +147,7 @@ type derivedViewSet struct{ baseViewSet }
 
 func TestTagsOfABaseViewSet(t *testing.T) {
 	fx := newFixture(t)
-	r := NewRouter(Settings{DB: fx.db, Prefix: "/api"})
+	r := NewRouter(fx.db, "/api", Settings{})
 	r.Register("products", &derivedViewSet{})
 	h, err := r.Handler()
 	if err != nil {

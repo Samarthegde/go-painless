@@ -52,7 +52,7 @@ type mistypedHookViewSet struct {
 
 func handlerError(t *testing.T, register func(r *Router)) string {
 	t.Helper()
-	r := NewRouter(Settings{DB: offlineDB(t), Prefix: "/api"})
+	r := NewRouter(offlineDB(t), "/api", Settings{})
 	register(r)
 	_, err := r.Handler()
 	if err == nil {
@@ -146,7 +146,7 @@ func (v *returnsWrongSerializer) GetSerializer(r *Request) any {
 func TestGetSerializerMistakesAreServerErrors(t *testing.T) {
 	db := testDB(t)
 	log, logged := testLogger()
-	r := NewRouter(Settings{DB: db, Prefix: "/api", Logger: log})
+	r := NewRouter(db, "/api", Settings{Logger: log})
 	r.Register("products", &returnsWrongSerializer{})
 	h, err := r.Handler()
 	if err != nil {

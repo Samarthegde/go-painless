@@ -43,7 +43,7 @@ func newDeclaredFixture(t *testing.T, db painless.DB) declaredFixture {
 
 func declaredHandler(t *testing.T, db painless.DB, register func(r *Router)) http.Handler {
 	t.Helper()
-	r := NewRouter(Settings{DB: db, Prefix: "/api"})
+	r := NewRouter(db, "/api", Settings{})
 	register(r)
 	h, err := r.Handler()
 	if err != nil {

@@ -50,17 +50,22 @@ func readData(req *http.Request) (any, error) {
 	if !utf8.Valid(body) {
 		return nil, parseError("invalid UTF-8")
 	}
-	var probe any
-	if err := json.Unmarshal(body, &probe); err != nil {
-		return nil, parseError(err.Error())
-	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.UseNumber()
 	var data any
-	if err := dec.Decode(&data); err != nil {
-		return nil, parseError(err.Error())
+	err = dec.Decode(&data)
+	if err == nil && len(bytes.TrimLeft(body[dec.InputOffset():], " \t\r\n")) == 0 {
+		return data, nil
 	}
-	return data, nil
+	// The body is not exactly one JSON value. json.Unmarshal names the
+	// problem as Go does elsewhere ("unexpected end of JSON input",
+	// "invalid character 'x' after top-level value"), where the Decoder
+	// says "unexpected EOF" or nothing at all for trailing data; only a
+	// bad body is read this second time.
+	if unmarshalErr := json.Unmarshal(body, new(any)); unmarshalErr != nil {
+		err = unmarshalErr
+	}
+	return nil, parseError(err.Error())
 }
 
 // parseError is DRF's ParseError for a body that isn't JSON. The message

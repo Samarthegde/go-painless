@@ -141,7 +141,7 @@ func (*validatingSerializer) Validate(r *Request, p *Product) {
 func hookFixture(t *testing.T, viewset any) (*fixture, int64, int64) {
 	t.Helper()
 	fx := newFixture(t)
-	r := NewRouter(Settings{DB: fx.db, Prefix: "/api"})
+	r := NewRouter(fx.db, "/api", Settings{})
 	r.Register("products", viewset)
 	h, err := r.Handler()
 	if err != nil {
@@ -304,7 +304,7 @@ type dateHookViewSet struct {
 
 func TestValidateHooksOnDateFields(t *testing.T) {
 	fx := newFixture(t)
-	r := NewRouter(Settings{DB: fx.db, Prefix: "/api"})
+	r := NewRouter(fx.db, "/api", Settings{})
 	r.Register("samples", &dateHookViewSet{})
 	h, err := r.Handler()
 	if err != nil {

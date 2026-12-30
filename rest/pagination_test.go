@@ -23,7 +23,7 @@ func pagedHandler(t *testing.T, db painless.DB, products int, paginator Paginato
 	for i := range products {
 		newProduct(t, db, fmt.Sprintf("Lamp %02d", i), lamps.ID)
 	}
-	r := NewRouter(Settings{DB: db, Prefix: "/api", DefaultPaginationClass: paginator})
+	r := NewRouter(db, "/api", Settings{DefaultPaginationClass: paginator})
 	r.Register("products", &productViewSet{})
 	r.Register("paged", &pagedViewSet{})
 	h, err := r.Handler()

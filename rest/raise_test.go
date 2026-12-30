@@ -90,7 +90,7 @@ func raiseFixture(t *testing.T) (*fixture, string) {
 	t.Helper()
 	fx := newFixture(t)
 	log, logged := testLogger()
-	r := NewRouter(Settings{DB: fx.db, Prefix: "/api", Logger: log})
+	r := NewRouter(fx.db, "/api", Settings{Logger: log})
 	r.Register("products", &echoViewSet{})
 	r.Register("tagging", &taggingCreate{})
 	r.Register("categories", &categoryActions{})

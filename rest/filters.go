@@ -75,11 +75,10 @@ type DjangoFilterBackend struct{}
 
 // django-filter's form field messages.
 const (
-	msgEnterNumber     = "Enter a number."
-	msgInvalidChoice   = "Select a valid choice. That choice is not one of the available choices."
-	msgEnterDate       = "Enter a valid date."
-	msgEnterDateTime   = "Enter a valid date/time."
-	msgFilterNullChars = "Null characters are not allowed."
+	msgEnterNumber   = "Enter a number."
+	msgInvalidChoice = "Select a valid choice. That choice is not one of the available choices."
+	msgEnterDate     = "Enter a valid date."
+	msgEnterDateTime = "Enter a valid date/time."
 )
 
 // FilterQueryset keeps the rows matching each filterset field sent.
@@ -151,7 +150,7 @@ func filterCondition(r *Request, f *painless.Field, raw string) (*painless.Condi
 	switch f.Type {
 	case schema.TypeVarchar, schema.TypeText:
 		if strings.ContainsRune(s, 0) {
-			return nil, msgFilterNullChars
+			return nil, msgNullCharacters
 		}
 		return q(s)
 	case schema.TypeAuto, schema.TypeBigInt, schema.TypeInteger, schema.TypeSmallInt:
@@ -223,7 +222,7 @@ func (s SearchFilter) FilterQueryset(r *Request, view *View) Filtering {
 		return Filtering{}
 	}
 	if slices.ContainsFunc(terms, func(t string) bool { return strings.ContainsRune(t, 0) }) {
-		Raise(ValidationError(msgFilterNullChars))
+		Raise(ValidationError(msgNullCharacters))
 	}
 	conds := make([]painless.Condition, len(terms))
 	for i, term := range terms {
@@ -345,9 +344,13 @@ func newView(info *painless.ModelInfo, opts viewOptions, serializer any) *View {
 	switch plan := serializerPlanOf(serializer); {
 	case opts.orderingFields != nil:
 		v.OrderingFields = opts.orderingFields
-	case opts.orderingAll || plan == nil:
-		// __all__, or a hand-written Serializer, whose fields aren't known:
-		// every field of the model.
+	case plan == nil && !opts.orderingAll:
+		// A hand-written Serializer's output isn't known, so no field is
+		// one a client may choose: only the ordering tag orders its lists,
+		// and columns it never shows can't be probed by sorting.
+		v.OrderingFields = []string{}
+	case opts.orderingAll:
+		// __all__: every field of the model.
 		v.OrderingFields = []string{}
 		for _, f := range info.Fields {
 			if f.HasColumn() {

@@ -8,7 +8,7 @@ import (
 
 func TestResourceWithAllow(t *testing.T) {
 	fx := newFixture(t)
-	r := NewRouter(Settings{DB: fx.db, Prefix: "/api"})
+	r := NewRouter(fx.db, "/api", Settings{})
 	r.Register("tags", Resource[Tag](Allow("GET")))
 	r.Register("categories", Resource[Category](Allow("get", "POST", "PATCH")))
 	h, err := r.Handler()
@@ -58,7 +58,7 @@ func (*limitedViewSet) Touch(r *Request) Response { return Response{Data: r.Meth
 
 func TestAllowOverridesHTTPMethodNames(t *testing.T) {
 	fx := newFixture(t)
-	r := NewRouter(Settings{DB: fx.db, Prefix: "/api"})
+	r := NewRouter(fx.db, "/api", Settings{})
 	r.Register("products", &limitedViewSet{}, Allow("GET"))
 	r.Register("limited", &limitedViewSet{})
 	h, err := r.Handler()

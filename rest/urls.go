@@ -56,9 +56,7 @@ var includePattern = regexp.MustCompile(`^([A-Za-z0-9_.~-]+/)*$`)
 
 // Handler returns the http.Handler serving every included app on db with
 // settings, or an error listing every configuration problem at once, like
-// Django's startup checks. A path under no prefix gets a JSON 404. The
-// database is db, and each app's path is its Include prefix, so
-// settings.DB and settings.Prefix stay empty.
+// Django's startup checks. A path under no prefix gets a JSON 404.
 func (u URLConf) Handler(db painless.DB, settings Settings) (http.Handler, error) {
 	h, problems := u.build(db, settings)
 	if len(problems) > 0 {
@@ -81,12 +79,6 @@ func (u URLConf) build(db painless.DB, settings Settings) (http.Handler, []probl
 	if db == nil {
 		add(problem{"Handler", "db is required, such as the pool from painless.Connect"})
 	}
-	if settings.DB != nil {
-		add(problem{"Settings", "leave DB empty with URLPatterns; the database is Handler's db argument"})
-	}
-	if settings.Prefix != "" {
-		add(problem{"Settings", "leave Prefix empty with URLPatterns; each app's path is its Include prefix"})
-	}
 	var prefixes []string
 	routers := map[string]*Router{}
 	for _, p := range u.patterns {
@@ -101,9 +93,7 @@ func (u URLConf) build(db painless.DB, settings Settings) (http.Handler, []probl
 		}
 		r, ok := routers[p.prefix]
 		if !ok {
-			s := settings
-			s.DB, s.Prefix = db, "/"+p.prefix
-			r = NewRouter(s)
+			r = NewRouter(db, "/"+p.prefix, settings)
 			routers[p.prefix] = r
 			prefixes = append(prefixes, p.prefix)
 		}

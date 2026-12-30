@@ -13,13 +13,9 @@ import (
 	painless "github.com/Samarthegde/go-painless"
 )
 
-// Settings configures a Router, like DRF's REST_FRAMEWORK settings.
+// Settings is a project's REST_FRAMEWORK settings, for URLPatterns.Handler,
+// Commands and NewRouter.
 type Settings struct {
-	// DB runs the API's queries, such as the pool from painless.Connect.
-	DB painless.DB
-	// Prefix is the path the API is served under, such as /api. Empty
-	// serves it at the root.
-	Prefix string
 	// NoTrailingSlash serves /api/products rather than /api/products/,
 	// like DRF's DefaultRouter(trailing_slash=False). With the slash, a path
 	// missing it is redirected to the one with it.
@@ -43,7 +39,7 @@ type Settings struct {
 // Router serves registered viewsets at DRF DefaultRouter's URLs, with an API
 // root listing them:
 //
-//	router := rest.NewRouter(rest.Settings{DB: db, Prefix: "/api"})
+//	router := rest.NewRouter(db, "/api", rest.Settings{})
 //	router.Register("products", &ProductViewSet{})
 //	handler, err := router.Handler()
 //
@@ -51,6 +47,8 @@ type Settings struct {
 // create), and GET, PUT, PATCH and DELETE /api/products/{id}/ (retrieve,
 // update, partial_update and destroy). Each write runs in one transaction.
 type Router struct {
+	db       painless.DB
+	prefix   string
 	settings Settings
 	routes   []route
 	problems []problem
@@ -61,16 +59,20 @@ type route struct {
 	ep     endpoint
 }
 
-// NewRouter returns a Router with settings.
-func NewRouter(settings Settings) *Router {
-	return &Router{settings: settings}
+// NewRouter returns a Router that runs its queries on db, such as the pool
+// from painless.Connect, and serves its viewsets under prefix, such as
+// /api, or at the root for "". A project's URLPatterns makes one per
+// Include prefix.
+func NewRouter(db painless.DB, prefix string, settings Settings) *Router {
+	return &Router{db: db, prefix: prefix, settings: settings}
 }
 
 // prefixPattern is what a registered prefix may be, such as products or
 // shop/products.
 var prefixPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$`)
 
-// apiPrefixPattern is what Settings.Prefix may be, such as /api or /api/v1.
+// apiPrefixPattern is what NewRouter's prefix may be, such as /api or
+// /api/v1.
 var apiPrefixPattern = regexp.MustCompile(`^(/[A-Za-z0-9_.~-]+)*/?$`)
 
 var viewSetType = reflect.TypeFor[viewSet]()
@@ -127,20 +129,24 @@ func (r *Router) Handler() (http.Handler, error) {
 	return h, nil
 }
 
-// missingDB is the problem of a Router without Settings.DB.
-var missingDB = problem{"Settings", "DB is required, such as the pool from painless.Connect"}
+// missingDB is the problem of a Router without a database.
+var missingDB = problem{"NewRouter", "db is required, such as the pool from painless.Connect"}
+
+// conflictingPattern finds the other pattern in the panic of a ServeMux
+// refusing a route.
+var conflictingPattern = regexp.MustCompile(`conflicts with pattern "([^"]+)"`)
 
 // build returns the handler serving the registered viewsets, or every
 // configuration problem found by Register and here.
 func (r *Router) build() (*handler, []problem) {
 	problems := append([]problem(nil), r.problems...)
 	s := r.settings
-	if s.DB == nil {
+	if r.db == nil {
 		problems = append(problems, missingDB)
 	}
-	if !apiPrefixPattern.MatchString(s.Prefix) {
-		problems = append(problems, problem{"Settings", fmt.Sprintf(
-			"Prefix %q must be a path such as /api, of letters, digits, _, ., ~ and -", s.Prefix)})
+	if !apiPrefixPattern.MatchString(r.prefix) {
+		problems = append(problems, problem{"NewRouter", fmt.Sprintf(
+			"the prefix %q must be a path such as /api, of letters, digits, _, ., ~ and -", r.prefix)})
 	}
 	if len(problems) > 0 {
 		return nil, problems
@@ -150,32 +156,36 @@ func (r *Router) build() (*handler, []problem) {
 		log = slog.Default()
 	}
 	h := &handler{
-		settings: s,
-		log:      log,
-		base:     strings.TrimSuffix(s.Prefix, "/"),
-		routes:   append([]route(nil), r.routes...),
-		mux:      http.NewServeMux(),
+		db:     r.db,
+		log:    log,
+		base:   strings.TrimSuffix(r.prefix, "/"),
+		routes: append([]route(nil), r.routes...),
+		mux:    http.NewServeMux(),
 	}
 	if !s.NoTrailingSlash {
 		h.slash = "/"
 	}
 	h.mux.HandleFunc(h.base+"/{$}", h.serveRoot)
 	for _, rt := range h.routes {
-		h.mux.HandleFunc(h.path(rt.prefix, h.slash), func(w http.ResponseWriter, req *http.Request) {
+		obj := fmt.Sprintf("Register(%q)", rt.prefix)
+		problems = append(problems, h.handle(obj, h.path(rt.prefix, h.slash), func(w http.ResponseWriter, req *http.Request) {
 			h.serveList(w, req, rt.ep)
-		})
-		h.mux.HandleFunc(h.path(rt.prefix+"/{lookup}", h.slash), func(w http.ResponseWriter, req *http.Request) {
+		})...)
+		problems = append(problems, h.handle(obj, h.path(rt.prefix+"/{lookup}", h.slash), func(w http.ResponseWriter, req *http.Request) {
 			h.serveDetail(w, req, rt.ep)
-		})
+		})...)
 		for _, a := range rt.ep.extraActions() {
 			route := rt.prefix + "/" + a.name
 			if a.detail {
 				route = rt.prefix + "/{lookup}/" + a.name
 			}
-			h.mux.HandleFunc(h.path(route, h.slash), func(w http.ResponseWriter, req *http.Request) {
+			problems = append(problems, h.handle(obj, h.path(route, h.slash), func(w http.ResponseWriter, req *http.Request) {
 				h.serveAction(w, req, rt.ep, a)
-			})
+			})...)
 		}
+	}
+	if len(problems) > 0 {
+		return nil, problems
 	}
 	h.fallback = h.base + "/"
 	h.mux.HandleFunc(h.fallback, func(w http.ResponseWriter, req *http.Request) {
@@ -184,11 +194,31 @@ func (r *Router) build() (*handler, []problem) {
 	return h, nil
 }
 
+// handle adds a route to the mux. A pattern the mux refuses, because
+// another registered prefix's route matches the same paths, is returned as
+// a problem of obj rather than a panic, so Handler reports it with the
+// rest.
+func (h *handler) handle(obj, pattern string, fn http.HandlerFunc) (problems []problem) {
+	defer func() {
+		p := recover()
+		if p == nil {
+			return
+		}
+		msg := fmt.Sprintf("its URL %s can't be served: %v", pattern, strings.SplitN(fmt.Sprint(p), "\n", 2)[0])
+		if m := conflictingPattern.FindStringSubmatch(fmt.Sprint(p)); m != nil {
+			msg = fmt.Sprintf("its URL %s matches the same paths as %s; use prefixes that don't nest, such as a and a-b", pattern, m[1])
+		}
+		problems = []problem{{obj, msg}}
+	}()
+	h.mux.HandleFunc(pattern, fn)
+	return nil
+}
+
 // handler serves a Router's routes.
 type handler struct {
-	settings Settings
+	db       painless.DB
 	log      *slog.Logger
-	base     string // Settings.Prefix without a trailing slash, such as /api
+	base     string // the prefix without a trailing slash, such as /api
 	slash    string // "/", or "" with NoTrailingSlash
 	routes   []route
 	mux      *http.ServeMux
@@ -286,7 +316,7 @@ func (h *handler) dispatch(w http.ResponseWriter, req *http.Request, ep endpoint
 		if lookup != "" {
 			kwargs[ep.lookupField()] = lookup
 		}
-		h.run(w, newRequest(req, h.settings.DB, m.action, kwargs), ep, m)
+		h.run(w, newRequest(req, h.db, m.action, kwargs), ep, m)
 		return
 	}
 	h.methodNotAllowed(w, req, allowed)
