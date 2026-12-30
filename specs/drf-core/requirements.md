@@ -73,7 +73,8 @@ Deferred to later specs, so nothing is lost:
 - `GenericViewSet` with composable mixins and `APIView`: a plain `http.HandlerFunc` covers that.
 - An adapter package for gin, chi or echo. They mount an `http.Handler` in one line, which the
   README shows.
-- Field types beyond what orm-core supports, and `painless.Date`.
+- Field types beyond what orm-core supports and `painless.Date` (D12), such as `TimeField`,
+  `DurationField` and `DecimalField`.
 - In the ORM: `Q` objects beyond `Q`, `And`, `Or`, `Not` and `Where` (no `F`, no Q inside
   `Exclude`, no lookups across relations).
 - The code generator (go-painless-mvp). `startapp` only writes empty starter files.
@@ -429,8 +430,8 @@ Hooks and actions raise errors with `rest.Raise(...)`, such as `rest.ValidationE
 ### D2: Where does the REST layer live?
 
 - **Chosen:** A subpackage, `rest`: `rest.ModelViewSet[T]`, `rest.ModelSerializer[T]`,
-  `rest.Meta`, `rest.SerializerMeta`, `rest.NewRouter`. The planning note's spelling
-  `painless.ModelViewSet[T]` becomes `rest.ModelViewSet[T]`.
+  `rest.NewRouter`, `rest.URLPatterns` and the rest; options are tags (D3), not `Meta` types.
+  The planning note's spelling `painless.ModelViewSet[T]` becomes `rest.ModelViewSet[T]`.
 - **Why:** `painless.Meta` already means a model's Meta. A separate package keeps the names
   Django-like, mirrors Django's separate `rest_framework`, and keeps the ORM package focused.
 - **You give up:** Two imports in API code. The ORM must export a little of what was internal

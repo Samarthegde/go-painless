@@ -1,6 +1,6 @@
 # Tasks
 
-Status: Building (spec revised for DRF's terms, DRF's declared-field order and django-filter's value handling, accepted again on 2026-12-30)
+Status: Verifying (spec revised for DRF's terms, DRF's declared-field order, django-filter's value handling, and the review's spec corrections, accepted again on 2026-12-30)
 
 ## Tasks
 
