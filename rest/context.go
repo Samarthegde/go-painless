@@ -23,4 +23,8 @@ type Context struct {
 	// Lookup is the lookup value from the URL, such as "5" in
 	// /api/products/5/, or "" on routes without one.
 	Lookup string
+
+	// manyToMany holds a write's validated many-to-many ids, which
+	// PerformCreate and PerformUpdate link once the object is saved.
+	manyToMany []fieldValue
 }

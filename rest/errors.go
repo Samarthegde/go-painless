@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+
+	painless "github.com/Samarthegde/go-painless"
 )
 
 // NonFieldErrors is the key of messages that belong to no single field, as
@@ -122,6 +124,19 @@ func asValidationErrors(err error) (*ValidationErrors, bool) {
 		return out, true
 	}
 	return nil, false
+}
+
+// protectedDetail answers a delete refused by a protect foreign key.
+const protectedDetail = "Cannot delete: other objects still refer to it."
+
+// clientError turns ORM errors that are the client's doing into API errors:
+// a delete of a row others still point to is 409, where DRF would crash
+// with a 500. Other errors are returned unchanged.
+func clientError(err error) error {
+	if errors.Is(err, painless.ErrProtected) {
+		return APIError{Status: http.StatusConflict, Detail: protectedDetail}
+	}
+	return err
 }
 
 // Response is what an action returns to choose its status code and headers,

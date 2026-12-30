@@ -1,9 +1,11 @@
 package rest
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 
 	painless "github.com/Samarthegde/go-painless"
@@ -80,6 +82,48 @@ func (v *ModelViewSet[T]) GetObject(c *Context) (*T, error) {
 	return &obj, nil
 }
 
+// PerformCreate saves a new object, like DRF's perform_create: obj holds
+// the validated input over the model's defaults. It saves obj and links the
+// many-to-many ids sent, in the request's transaction. Override it to set
+// fields first, then call v.ModelViewSet.PerformCreate(c, obj).
+func (*ModelViewSet[T]) PerformCreate(c *Context, obj *T) error {
+	return saveWithLinks(c, obj)
+}
+
+// PerformUpdate saves an updated object, like DRF's perform_update: obj is
+// GetObject's object with the validated input applied. It saves every field
+// and links the many-to-many ids sent.
+func (*ModelViewSet[T]) PerformUpdate(c *Context, obj *T) error {
+	return saveWithLinks(c, obj)
+}
+
+// PerformDestroy deletes the object, like DRF's perform_destroy. Rows that
+// a protect foreign key still points to make it fail, answered with 409.
+func (*ModelViewSet[T]) PerformDestroy(c *Context, obj *T) error {
+	return painless.Delete(c.Request.Context(), c.DB, obj)
+}
+
+// manyToManySetter is implemented by painless.ManyToMany[T].
+type manyToManySetter interface {
+	Set(ctx context.Context, db painless.DB, ids ...int64) error
+}
+
+// saveWithLinks saves obj and sets the many-to-many links the request sent.
+func saveWithLinks[T any](c *Context, obj *T) error {
+	ctx := c.Request.Context()
+	if err := painless.Save(ctx, c.DB, obj); err != nil {
+		return err
+	}
+	v := reflect.ValueOf(obj).Elem()
+	for _, fv := range c.manyToMany {
+		m2m := v.FieldByIndex(fv.field.Index).Addr().Interface().(manyToManySetter)
+		if err := m2m.Set(ctx, c.DB, fv.value.([]int64)...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ReadOnlyModelViewSet serves model T with only the list and retrieve
 // actions, like DRF's ReadOnlyModelViewSet; other methods get 405. Embed it
 // as ModelViewSet is embedded.
@@ -98,6 +142,9 @@ type viewHooks[T any] interface {
 	Meta() Meta
 	GetQueryset(c *Context) *painless.QuerySet[T]
 	GetObject(c *Context) (*T, error)
+	PerformCreate(c *Context, obj *T) error
+	PerformUpdate(c *Context, obj *T) error
+	PerformDestroy(c *Context, obj *T) error
 }
 
 // viewSet is implemented by a pointer to ModelViewSet[T] and to every type
@@ -113,6 +160,10 @@ type endpoint interface {
 	allows(action string) bool
 	list(c *Context) (any, error)
 	retrieve(c *Context) (any, error)
+	create(c *Context) (any, error)
+	update(c *Context) (any, error)
+	partialUpdate(c *Context) (any, error)
+	destroy(c *Context) (any, error)
 }
 
 // resource is a registered viewset of model T: its hooks and its
@@ -136,7 +187,7 @@ func (v *ModelViewSet[T]) bind(outer any) (endpoint, []problem) {
 	}
 	hooks, ok := outer.(viewHooks[T])
 	if !ok {
-		return nil, []problem{{name, "its Meta, GetQueryset or GetObject method doesn't have ModelViewSet's signature"}}
+		return nil, []problem{{name, "one of its Meta, GetQueryset, GetObject or Perform* methods doesn't have ModelViewSet's signature"}}
 	}
 	info, err := painless.Info[T]()
 	if err != nil {
@@ -253,4 +304,131 @@ func (r *resource[T]) retrieve(c *Context) (any, error) {
 		return nil, err
 	}
 	return r.plan.represent(c, obj)
+}
+
+// create serves POST on the list URL: it validates the body, then saves the
+// object with PerformCreate, all in one transaction.
+func (r *resource[T]) create(c *Context) (any, error) {
+	input, err := requestObject(c)
+	if err != nil {
+		return nil, err
+	}
+	var out any
+	err = painless.Atomic(c.Request.Context(), c.DB, func(tx painless.DB) error {
+		c.DB = tx
+		obj := painless.New[T]()
+		if err := r.write(c, input, &obj, false); err != nil {
+			return err
+		}
+		if err := r.hooks.PerformCreate(c, &obj); err != nil {
+			return err
+		}
+		out, err = r.plan.represent(c, &obj)
+		return err
+	})
+	return out, r.uniqueError(err)
+}
+
+// update serves PUT on the detail URL, where every required field must be
+// sent.
+func (r *resource[T]) update(c *Context) (any, error) { return r.change(c, false) }
+
+// partialUpdate serves PATCH on the detail URL: only the fields sent are
+// validated and saved.
+func (r *resource[T]) partialUpdate(c *Context) (any, error) { return r.change(c, true) }
+
+// change validates the body against GetObject's object and saves it with
+// PerformUpdate, all in one transaction.
+func (r *resource[T]) change(c *Context, partial bool) (any, error) {
+	var out any
+	err := painless.Atomic(c.Request.Context(), c.DB, func(tx painless.DB) error {
+		c.DB = tx
+		obj, err := r.hooks.GetObject(c)
+		if err != nil {
+			return err
+		}
+		input, err := requestObject(c)
+		if err != nil {
+			return err
+		}
+		if err := r.write(c, input, obj, partial); err != nil {
+			return err
+		}
+		if err := r.hooks.PerformUpdate(c, obj); err != nil {
+			return err
+		}
+		out, err = r.plan.represent(c, obj)
+		return err
+	})
+	return out, r.uniqueError(err)
+}
+
+// destroy serves DELETE on the detail URL.
+func (r *resource[T]) destroy(c *Context) (any, error) {
+	return nil, painless.Atomic(c.Request.Context(), c.DB, func(tx painless.DB) error {
+		c.DB = tx
+		obj, err := r.hooks.GetObject(c)
+		if err != nil {
+			return err
+		}
+		return r.hooks.PerformDestroy(c, obj)
+	})
+}
+
+// requestObject reads the request body as the JSON object a serializer
+// validates.
+func requestObject(c *Context) (map[string]any, error) {
+	data, err := readData(c.Request)
+	if err != nil {
+		return nil, err
+	}
+	return asObject(data)
+}
+
+// write validates input and applies it to obj, whose id is 0 for a new
+// object. Many-to-many ids go to the Context, for Perform* to link once obj
+// is saved. Then the unique_together sets are checked, as DRF does once
+// every field is valid.
+func (r *resource[T]) write(c *Context, input map[string]any, obj *T, partial bool) error {
+	v := reflect.ValueOf(obj).Elem()
+	id := v.FieldByIndex(r.info.Field("id").Index).Int()
+	values, err := r.plan.toInternal(c, input, partial, id)
+	if err != nil {
+		return err
+	}
+	c.manyToMany = nil
+	for _, fv := range values {
+		if fv.field.Type == schema.TypeManyToMany {
+			c.manyToMany = append(c.manyToMany, fv)
+			continue
+		}
+		if err := setField(v, fv); err != nil {
+			return err
+		}
+	}
+	return r.plan.checkUniqueTogether(c, v, id)
+}
+
+// uniqueViolation is Postgres's SQLSTATE for a broken unique constraint.
+const uniqueViolation = "23505"
+
+// uniqueError turns a unique violation that Postgres caught on this model's
+// table, such as when two requests create the same title at once, into the
+// 400 the checks before saving give.
+func (r *resource[T]) uniqueError(err error) error {
+	var ie *painless.IntegrityError
+	if !errors.As(err, &ie) || ie.Err.Code != uniqueViolation || ie.Table != r.info.Table {
+		return err
+	}
+	if len(ie.Fields) == 1 {
+		if f := r.info.Field(ie.Fields[0]); f != nil && f.Unique {
+			return FieldError(f.Name, uniqueMessage(r.info, f))
+		}
+	}
+	for _, set := range r.info.UniqueTogether {
+		if len(set) == len(ie.Fields) && !slices.ContainsFunc(set, func(n string) bool { return !slices.Contains(ie.Fields, n) }) {
+			return ValidationError(uniqueTogetherMessage(set))
+		}
+	}
+	return err
 }

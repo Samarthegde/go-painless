@@ -147,8 +147,8 @@ func TestMethodNotAllowed(t *testing.T) {
 		method, path string
 		allow        string
 	}{
-		{"PATCH", "/api/products/", "GET, HEAD"},
-		{"DELETE", "/api/products/", "GET, HEAD"},
+		{"PATCH", "/api/products/", "GET, HEAD, POST"},
+		{"DELETE", "/api/products/", "GET, HEAD, POST"},
 		{"POST", "/api/tags/", "GET, HEAD"},
 		{"PUT", fmt.Sprintf("/api/tags/%d/", tag.ID), "GET, HEAD"},
 		{"PATCH", fmt.Sprintf("/api/tags/%d/", tag.ID), "GET, HEAD"},

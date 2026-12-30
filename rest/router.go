@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"reflect"
 	"regexp"
+	"runtime/debug"
 	"strings"
 
 	painless "github.com/Samarthegde/go-painless"
@@ -34,8 +35,9 @@ type Settings struct {
 //	router.Register("products", &ProductViewSet{})
 //	handler, err := router.Handler()
 //
-// gives GET /api/ (the API root), GET /api/products/ (list) and
-// GET /api/products/{id}/ (retrieve).
+// gives GET /api/ (the API root), GET and POST /api/products/ (list and
+// create), and GET, PUT, PATCH and DELETE /api/products/{id}/ (retrieve,
+// update, partial_update and destroy). Each write runs in one transaction.
 type Router struct {
 	settings Settings
 	routes   []route
@@ -177,6 +179,7 @@ type method struct {
 func (h *handler) serveList(w http.ResponseWriter, req *http.Request, ep endpoint) {
 	h.dispatch(w, req, ep, "", []method{
 		{"GET", "list", ep.list, http.StatusOK},
+		{"POST", "create", ep.create, http.StatusCreated},
 	})
 }
 
@@ -189,6 +192,9 @@ func (h *handler) serveDetail(w http.ResponseWriter, req *http.Request, ep endpo
 	}
 	h.dispatch(w, req, ep, lookup, []method{
 		{"GET", "retrieve", ep.retrieve, http.StatusOK},
+		{"PUT", "update", ep.update, http.StatusOK},
+		{"PATCH", "partial_update", ep.partialUpdate, http.StatusOK},
+		{"DELETE", "destroy", ep.destroy, http.StatusNoContent},
 	})
 }
 
@@ -212,15 +218,36 @@ func (h *handler) dispatch(w http.ResponseWriter, req *http.Request, ep endpoint
 			continue
 		}
 		c := &Context{Request: req, DB: h.settings.DB, Action: m.action, Lookup: lookup}
-		data, err := m.run(c)
-		if err != nil {
-			writeError(w, h.log, err)
-			return
-		}
-		writeJSON(w, h.log, m.status, data)
+		h.run(w, c, m)
 		return
 	}
 	h.methodNotAllowed(w, req, allowed)
+}
+
+// run runs an action and writes its response: its data with the action's
+// status, no body for 204, or the response for its error. A panic is
+// logged and answered with a 500, after Atomic rolled back any write.
+func (h *handler) run(w http.ResponseWriter, c *Context, m method) {
+	defer func() {
+		p := recover()
+		if p == nil {
+			return
+		}
+		if p == http.ErrAbortHandler {
+			panic(p)
+		}
+		h.log.Error("painless: request panicked", "action", c.Action, "panic", p, "stack", string(debug.Stack()))
+		writeJSON(w, h.log, http.StatusInternalServerError, detailBody{Detail: serverErrorDetail})
+	}()
+	data, err := m.run(c)
+	switch {
+	case err != nil:
+		writeError(w, h.log, clientError(err))
+	case m.status == http.StatusNoContent:
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		writeJSON(w, h.log, m.status, data)
+	}
 }
 
 // methodNotAllowed answers like DRF: 405 {"detail": "Method \"PATCH\" not

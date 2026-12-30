@@ -15,10 +15,10 @@ Status: Building
 
 ### Phase 2: Writes validate like DRF and run in a transaction
 
-- [ ] T4: Input: request body parsing (empty body, non-object body, malformed JSON, 415), DRF's input conversion per type, required/blank/null/max_length rules from the `painless` tags, related ids and many-to-many lists, every field error reported together (AC2, AC5)
+- [x] T4: Input: request body parsing (empty body, non-object body, malformed JSON, 415), DRF's input conversion per type, required/blank/null/max_length rules from the `painless` tags, related ids and many-to-many lists, every field error reported together (AC2, AC5)
   - Files: rest/fields.go, rest/validate.go, rest/render.go, rest/serializer.go, rest/validate_test.go, rest/errors_test.go
-- [ ] T5: create, update, partial_update and destroy, each in one `painless.Atomic`; unique and unique_together checks before saving plus `IntegrityError` races mapped to the same 400; 409 for protected rows; 500 for panics and plain errors (AC2, AC4, AC5)
-  - Files: rest/viewset.go, rest/validate.go, rest/errors.go, rest/router.go, rest/write_test.go, rest/errors_test.go
+- [x] T5: create, update, partial_update and destroy, each in one `painless.Atomic`; unique and unique_together checks before saving plus `IntegrityError` races mapped to the same 400; 409 for protected rows; 500 for panics and plain errors (AC2, AC4, AC5)
+  - Files: rest/viewset.go, rest/validate.go, rest/errors.go, rest/router.go, rest/write_test.go, rest/errors_test.go, rest/context.go, rest/router_test.go, rest/validate_test.go
 
 ### Phase 3: Viewsets and serializers customise like DRF's class-based views
 

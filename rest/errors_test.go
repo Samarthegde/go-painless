@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	painless "github.com/Samarthegde/go-painless"
 )
 
 // testLogger returns a logger that writes to the returned buffer.
@@ -127,5 +129,18 @@ func TestErrorMessages(t *testing.T) {
 	var apiErr APIError
 	if !errors.As(fmt.Errorf("wrapped: %w", NotFound()), &apiErr) || apiErr.Status != 404 {
 		t.Errorf("errors.As on a wrapped NotFound: %+v; want the APIError with status 404", apiErr)
+	}
+}
+
+func TestClientError(t *testing.T) {
+	protected := fmt.Errorf("deleting: %w", painless.ErrProtected)
+	status, body := errorBody(t, clientError(protected))
+	if status != 409 {
+		t.Errorf("status %d; want 409", status)
+	}
+	assertJSON(t, body, `{"detail": "Cannot delete: other objects still refer to it."}`)
+	plain := errors.New("boom")
+	if got := clientError(plain); got != plain {
+		t.Errorf("clientError(plain) = %v; want it unchanged", got)
 	}
 }
