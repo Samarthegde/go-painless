@@ -18,18 +18,20 @@ const maxGetResults = 21
 // query is what a QuerySet describes, kept apart from its model type so the
 // SQL can be built and tested without generics.
 type query struct {
-	filters  []filter
-	ordering []string
-	ordered  bool // OrderBy was called, replacing Meta ordering
-	limit    int
-	limited  bool // Limit was called
-	offset   int
-	related  []string // SelectRelated paths, such as category__parent
-	prefetch []string // PrefetchRelated fields, such as tags
+	filters    []filter
+	conditions []Condition // from Where
+	ordering   []string
+	ordered    bool // OrderBy was called, replacing Meta ordering
+	limit      int
+	limited    bool // Limit was called
+	offset     int
+	related    []string // SelectRelated paths, such as category__parent
+	prefetch   []string // PrefetchRelated fields, such as tags
 }
 
 func (q query) clone() query {
 	q.filters = slices.Clone(q.filters)
+	q.conditions = slices.Clone(q.conditions)
 	q.ordering = slices.Clone(q.ordering)
 	q.related = slices.Clone(q.related)
 	q.prefetch = slices.Clone(q.prefetch)
@@ -51,18 +53,28 @@ func quote(name string) string { return pgx.Identifier{name}.Sanitize() }
 
 func qualified(table, column string) string { return quote(table) + "." + quote(column) }
 
-// where writes the WHERE clause of q's filters, or "" when there are none.
+// where writes the WHERE clause of q's filters and Where conditions, or ""
+// when there are none.
 func (q query) where(m *schema.ModelInfo, b *builder) (string, error) {
-	if len(q.filters) == 0 {
-		return "", nil
-	}
-	conds := make([]string, len(q.filters))
-	for i, f := range q.filters {
+	var conds []string
+	for _, f := range q.filters {
 		c, err := b.condition(m, f)
 		if err != nil {
 			return "", err
 		}
-		conds[i] = c
+		conds = append(conds, c)
+	}
+	for _, c := range q.conditions {
+		s, err := c.sql(m, b)
+		if err != nil {
+			return "", err
+		}
+		if s != "" {
+			conds = append(conds, s)
+		}
+	}
+	if len(conds) == 0 {
+		return "", nil
 	}
 	return " WHERE " + strings.Join(conds, " AND "), nil
 }

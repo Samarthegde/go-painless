@@ -347,3 +347,71 @@ func viewSetActions(name string, outer any) ([]extraAction, []problem) {
 	}
 	return actions, problems
 }
+
+// classAttributes returns a value of the type of the struct field f, a
+// class attribute such as PaginationClass, with the attributes in its tag
+// set: page_size:"50" sets PageSize. It reports unknown attributes and
+// values that don't suit the field under obj.
+func classAttributes(obj string, f reflect.StructField) (reflect.Value, []problem) {
+	v := reflect.New(f.Type).Elem()
+	pairs, err := parseTag(f.Tag)
+	if err != nil {
+		return v, []problem{{obj, err.Error()}}
+	}
+	attrs := map[string]int{} // attribute name → field index
+	var names []string
+	if f.Type.Kind() == reflect.Struct {
+		for i := range f.Type.NumField() {
+			sf := f.Type.Field(i)
+			if !sf.IsExported() || sf.Anonymous {
+				continue
+			}
+			name := schema.SnakeCase(sf.Name)
+			attrs[name] = i
+			names = append(names, name)
+		}
+	}
+	var problems []problem
+	report := func(format string, args ...any) {
+		problems = append(problems, problem{obj, fmt.Sprintf(format, args...)})
+	}
+	seen := map[string]bool{}
+	for _, p := range pairs {
+		i, ok := attrs[p.key]
+		switch {
+		case !ok:
+			msg := fmt.Sprintf("%s has no attribute %q; the attributes are %s", typeName(f.Type), p.key, strings.Join(names, ", "))
+			if near := nearest(p.key, names); near != "" {
+				msg = fmt.Sprintf("%s has no attribute %q; did you mean %s?", typeName(f.Type), p.key, near)
+			}
+			report("%s", msg)
+			continue
+		case seen[p.key]:
+			report("tag key %s is given twice", p.key)
+			continue
+		}
+		seen[p.key] = true
+		fv := v.Field(i)
+		switch fv.Kind() {
+		case reflect.String:
+			fv.SetString(p.value)
+		case reflect.Int, reflect.Int64, reflect.Int32:
+			n, err := strconv.ParseInt(p.value, 10, fv.Type().Bits())
+			if err != nil || n < 0 {
+				report("%s=%q must be a whole number of 0 or more", p.key, p.value)
+				continue
+			}
+			fv.SetInt(n)
+		case reflect.Bool:
+			b, err := strconv.ParseBool(p.value)
+			if err != nil {
+				report("%s=%q must be true or false", p.key, p.value)
+				continue
+			}
+			fv.SetBool(b)
+		default:
+			report("attribute %s has type %s, which tags can't set", p.key, fv.Type())
+		}
+	}
+	return v, problems
+}

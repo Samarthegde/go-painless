@@ -56,9 +56,9 @@ the spec and accepted on 2026-12-30).
 
 ### Phase 6: Lists paginate, filter, search and sort, as the viewset declares
 
-- [ ] T8: Minimal `Q` objects in the ORM: `Q`, `And`, `Or`, `Not`, `QuerySet.Where`, built on the existing lookups with values as parameters (AC10)
+- [x] T8: Minimal `Q` objects in the ORM: `Q`, `And`, `Or`, `Not`, `QuerySet.Where`, built on the existing lookups with values as parameters (AC10)
   - Files: q.go, q_test.go, queryset.go, sqlbuild.go, lookups.go
-- [ ] T9: `PageNumberPagination` and `LimitOffsetPagination` with DRF's envelope, links and parameter handling; `Settings.DefaultPaginationClass` and the viewset's `PaginationClass` field with its tags (AC9)
+- [x] T9: `PageNumberPagination` and `LimitOffsetPagination` with DRF's envelope, links and parameter handling; `Settings.DefaultPaginationClass` and the viewset's `PaginationClass` field with its tags (AC9)
   - Files: rest/pagination.go, rest/viewset.go, rest/router.go, rest/tags.go, rest/pagination_test.go
 - [ ] T10: `DjangoFilterBackend`, `SearchFilter` (DRF's term splitting, AND of ORs through `Q`) and `OrderingFilter`, reading the viewset's filter tags; `Settings.DefaultFilterBackends` and the viewset's `FilterBackends` field; the `ordering` tag ordering lists (AC10)
   - Files: rest/filters.go, rest/viewset.go, rest/tags.go, rest/filters_test.go
@@ -98,6 +98,9 @@ rejected as reading like Go.)
 - Phase 4 (T15, T16, T17): `manage help` listing runserver and startapp, `runserver` with its
   startup lines, unapplied-migrations warning and port-in-use error, `startapp` and its
   refusals, `rest.Include` prefixes. You said continue on 2026-12-30 without trying it.
+- Phase 5 (T18, T19): `painless.Date` fields through migrate and the API (`listed_on`,
+  `sale_ends`), DRF's date format error, and declared `CategoryName`/`ParentName` fields in
+  create and list. You said continue on 2026-12-30 without trying it.
 
 ## Explained by you
 

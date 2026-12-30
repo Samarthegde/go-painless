@@ -23,6 +23,11 @@ type Settings struct {
 	// like DRF's DefaultRouter(trailing_slash=False). With the slash, a path
 	// missing it is redirected to the one with it.
 	NoTrailingSlash bool
+	// DefaultPaginationClass paginates every list, like DRF's
+	// DEFAULT_PAGINATION_CLASS with PAGE_SIZE, such as
+	// &rest.PageNumberPagination{PageSize: 20}. A viewset's PaginationClass
+	// field replaces it. Without one, lists are not paginated.
+	DefaultPaginationClass Paginator
 	// Logger records server errors, whose details never reach the client.
 	// Without one, slog.Default() is used.
 	Logger *slog.Logger
@@ -96,7 +101,7 @@ func (r *Router) Register(prefix string, viewset any, options ...Option) {
 		}
 		return
 	}
-	ep, problems := vs.bind(viewset, prefix, options)
+	ep, problems := vs.bind(viewset, prefix, options, r.settings)
 	if len(problems) > 0 {
 		r.problems = append(r.problems, problems...)
 		return

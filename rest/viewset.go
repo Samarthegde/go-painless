@@ -54,8 +54,11 @@ type QuerySet[T any] = *painless.QuerySet[T]
 // filter options filterset_fields, search_fields, ordering_fields and
 // ordering. SerializerClass is serializer_class: a type embedding
 // ModelSerializer for the viewset's model, or one implementing Serializer.
-// Without it, every field of the model is serialized. Action fields declare
-// extra actions.
+// Without it, every field of the model is serialized. PaginationClass is
+// pagination_class, with the class's attributes as tags, such as
+// PaginationClass rest.PageNumberPagination `page_size:"50"`; without it,
+// Settings.DefaultPaginationClass applies. Action fields declare extra
+// actions.
 //
 // Methods defined on the outer struct override ModelViewSet's, as methods
 // do in a DRF subclass: GetObject calls the outer GetQueryset, and
@@ -176,7 +179,7 @@ type viewHooks[T any] interface {
 // viewSet is implemented by a pointer to ModelViewSet[T] and to every type
 // that embeds it.
 type viewSet interface {
-	bind(outer any, prefix string, options []Option) (endpoint, []problem)
+	bind(outer any, prefix string, options []Option, settings Settings) (endpoint, []problem)
 }
 
 // endpoint is what the router needs from a registered viewset, whatever its
@@ -208,16 +211,18 @@ type resource[T any] struct {
 	info       *painless.ModelInfo
 	opts       viewOptions // from the tag, with Allow applied
 	actions    []extraAction
-	serializer any // SerializerClass, or one of every field
+	serializer any       // SerializerClass, or one of every field
+	paginator  Paginator // PaginationClass, or Settings.DefaultPaginationClass; nil lists every row
 	lookup     *painless.Field
 	readOnly   bool
 }
 
 // bind ties the embedded ModelViewSet to outer, the user's viewset, and
-// works out its configuration: the tag, SerializerClass and Action fields
-// of outer, then the options from Resource, then options, the ones given to
-// Register at prefix.
-func (v *ModelViewSet[T]) bind(outer any, prefix string, options []Option) (endpoint, []problem) {
+// works out its configuration: the tag, SerializerClass, PaginationClass
+// and Action fields of outer, then the options from Resource, then options,
+// the ones given to Register at prefix, with the router's settings as
+// defaults.
+func (v *ModelViewSet[T]) bind(outer any, prefix string, options []Option, settings Settings) (endpoint, []problem) {
 	t := reflect.TypeOf(outer)
 	name := typeName(t)
 	if v.res != nil {
@@ -247,6 +252,8 @@ func (v *ModelViewSet[T]) bind(outer any, prefix string, options []Option) (endp
 	var serializerProblems []problem
 	res.serializer, serializerProblems = serializerClass[T](name, outer, info)
 	problems = append(problems, serializerProblems...)
+	res.paginator, ps = paginationClass(name, outer, settings.DefaultPaginationClass)
+	problems = append(problems, ps...)
 	switch f := info.Field(res.opts.lookupField); {
 	case f == nil:
 		problems = append(problems, problem{name, fmt.Sprintf(
@@ -301,6 +308,28 @@ func serializerClass[T any](name string, outer any, info *painless.ModelInfo) (a
 		return nil, []problem{{obj, fmt.Sprintf("%s is not a serializer; embed rest.ModelSerializer[%s] in it, or implement rest.Serializer[%s]",
 			typeName(f.Type), info.Name, info.Name)}}
 	}
+}
+
+// paginationClass returns the paginator in the PaginationClass field of
+// the viewset outer, named name, with its tag's attributes set, or
+// fallback when it has none.
+func paginationClass(name string, outer any, fallback Paginator) (Paginator, []problem) {
+	f, ok := reflect.TypeOf(outer).Elem().FieldByName("PaginationClass")
+	if !ok {
+		return fallback, nil
+	}
+	obj := name + ".PaginationClass"
+	if f.Type.Kind() == reflect.Pointer {
+		return nil, []problem{{obj, fmt.Sprintf("is a pointer, *%s; declare the class itself, such as PaginationClass %s",
+			typeName(f.Type), typeName(f.Type))}}
+	}
+	v, problems := classAttributes(obj, f)
+	p, ok := v.Interface().(Paginator)
+	if !ok {
+		return nil, []problem{{obj, fmt.Sprintf("%s is not a pagination class; use rest.PageNumberPagination or rest.LimitOffsetPagination, or implement rest.Paginator",
+			typeName(f.Type))}}
+	}
+	return p, problems
 }
 
 // builtInActions are the names DRF's ModelViewSet routes itself, which an
@@ -360,18 +389,30 @@ func (res *resource[T]) answer(err error) error {
 	return clientError(res.uniqueError(err))
 }
 
-// list serves GET on the list URL: every row of GetQueryset, in its order,
-// or by primary key when it has none, so pages are stable.
+// list serves GET on the list URL: the rows of GetQueryset, in its order,
+// or by primary key when it has none, so pages are stable. With a
+// paginator, it serves the page the request asks for.
 func (res *resource[T]) list(r *Request) any {
 	s := res.serializerFor(r)
 	qs := res.hooks.GetQueryset(r)
 	if !qs.Ordered() {
 		qs = qs.OrderBy("id")
 	}
+	var page *Page
+	if res.paginator != nil {
+		all := qs
+		page = res.paginator.PaginateQueryset(r, func() int { return int(Must(all.Count(r.Context()))) })
+		if page != nil {
+			qs = qs.Offset(page.Offset).Limit(page.Limit)
+		}
+	}
 	objs := Must(qs.SelectRelated(s.selectRelated()...).PrefetchRelated(s.prefetch()...).All(r.Context()))
 	out := make([]any, len(objs))
 	for i := range objs {
 		out[i] = s.represent(r, &objs[i])
+	}
+	if page != nil {
+		return page.Response(out)
 	}
 	return out
 }
