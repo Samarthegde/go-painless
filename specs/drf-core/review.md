@@ -1,40 +1,43 @@
-<!-- Written by Blueprint from the reviewer's report on 2026-12-30 18:31. Editing this file changes nothing. -->
+<!-- Written by Blueprint from the reviewer's report on 2026-12-30 18:36. Editing this file changes nothing. -->
 
 # Review: drf-core
 
-I reviewed the whole branch at 7f59b8d, mostly the latest commit. That commit acts on the last review (specs/drf-core/review.md). It rewrites the `Serializer` doc comment, and `BookOut.ToInternal` in the example now trims the name and refuses blank, too-long and NUL names, with the limit in a named constant `maxTitle`. I changed no repository files.
+I reviewed the branch at 0dd768b. I read the spec, tests.md and tasks.md, and the core `rest` files: router, viewset, serializer, validate, fields, hooks, errors, raise, request, render, urls, resource, pagination, filters, commands, the start of declared.go, and q.go. I spent most time on the last five commits, which change the doc-comment examples and the "blank name" check in `BookOut.ToInternal`. I changed no repository files.
 
-**What I ran:**
+**What I ran**
 - `go vet ./... && test -z "$(gofmt -l .)"`: clean.
-- `go test -race -count=1 ./...`: passes in every package, and the working tree is still clean afterwards.
-- The examples have no `// Output:` line, so `go test` never runs them. I ran the example's configuration (`ExampleURLPatterns` with `BookViewSet`/`BookOut`) over a real table, using a throwaway test loaded through `-overlay`: /tmp/claude-1000/s/839016239400/scratchpad/ov10/probe_test.go. The output is in /tmp/claude-1000/s/839016239400/scratchpad/ov10/out.txt.
-  - `"   "` and `"\t\n"` give 400 `{"name":["This field may not be blank."]}`.
-  - `"  Dune  "` is stored as `"Dune"`.
-  - `"a\u0000b"` gives 400 `"Null characters are not allowed."` (it was a 500 before).
-  - 200 characters with spaces around them give 201. 201 two-byte characters give 400 with the max_length message.
-  - On PATCH: `"  "` gives 400, `"  Emma "` is stored as `"Emma"`, and `{}` keeps the title. `PUT {}` gives 400 required.
+- `go test -race -count=1 ./...`: passes in every package.
+- **The example itself.** `go test` never runs the examples, because they have no `// Output:` line. So I ran `BookViewSet`/`BookOut` over a real table with a throwaway test loaded through `-overlay`. The test is /tmp/claude-1000/s/839016239400/scratchpad/probe/probe_test.go. `git status` was clean afterwards. Results:
+  - POST `"   "` and `""` give 400 `{"name":["This field may not be blank."]}`.
+  - POST `"  Dune  "` gives 201 and stores `"Dune"`.
+  - POST `"a\u0000b"` gives 400 `"Null characters are not allowed."`.
+  - POST with 201 `é` characters gives 400 with the max_length message.
+  - POST with an empty body gives 400 `{"non_field_errors":["No data provided"]}`.
+  - PATCH `{}` gives 200 and keeps the title. PATCH `" \t"` gives 400 blank.
+  - PUT `{}` gives 400 required.
   - `restock` gives 202.
-- I checked the new doc sentences against the code. `customWriter.write` (rest/viewset.go:516-523) sends a plain `ValidationError` through `asSerializerError`, so it lands under `non_field_errors`. `resource.answer` → `uniqueError` (rest/viewset.go:395, 615-631) applies to every serializer. The last review's Must fix is fixed and the doc is now accurate, apart from the small gap below.
+  - The blank-name fix works as its comment says.
 
 ## Must fix
 None
 
 ## Should fix
-- /mnt/nvme0n1p2/oss/go-painless/rest/serializer.go:74-76: two small inaccuracies in the new doc comment.
-  - "so it makes its own" reads as if the library made the checks itself. It means the user has to write them. Say "so it must make its own".
-  - "a unique violation, which is a 400 under the model's field name" is true only for a single `unique` field. For a `UniqueTogether` set, `uniqueError` answers under `non_field_errors` (viewset.go:626-629).
-  - Fix: "...a 400 under the model's field name, or under non_field_errors for a UniqueTogether set."
-- /mnt/nvme0n1p2/oss/go-painless/rest/example_serializer_test.go:43-55: the comment now says "Like DRF's CharField", but `{"name": null}` still differs from DRF.
-  - The last review raised this and the commit did not change it.
-  - On POST it gives "This field is required." On PATCH it is silently ignored with 200. DRF answers "This field may not be null." in both cases.
-  - The cause is that `Decode` into `*string` cannot tell null apart from a missing key.
-  - Fix, either one:
-    - Check presence first: `if v, sent := r.Data.(map[string]any)["name"]; sent && v == nil { rest.Raise(rest.FieldError("name", "This field may not be null.")) }`.
-    - Or keep the code and narrow the comment to what it really does: "it trims the name and refuses one that is blank, longer than maxTitle or holding a NUL".
+- /mnt/nvme0n1p2/oss/go-painless/rest/example_serializer_test.go:46-68: no automated test runs this code.
+  - **The problem:** `ExampleSerializer` has no `// Output:` line, so `go test` only compiles it. `BookOut.ToInternal` now checks four things: required, blank after trimming, max length and NUL. Three of the last four commits changed it, and each change was checked only by a one-off probe like mine.
+  - **Why it matters:** the doc comments of `Serializer`, `Request.Decode` and `Response` send readers to this example. A broken version would teach the mistake and nothing would catch it.
+  - **The fix:**
+    1. Add `rest/export_test.go` (package `rest`) with `var TestModels = testModels`.
+    2. Add a test in package `rest_test`. It calls `painless.Setup(painless.App("shop", rest.TestModels()...), painless.App("library", Book{}))` and restores the shop-only registry in `t.Cleanup`. This is safe because no test in `rest` uses `t.Parallel`.
+    3. In that test, create `library_book` and call the `BookViewSet` router with `httptest`. Assert the cases listed above.
+- /mnt/nvme0n1p2/oss/go-painless/rest/example_test.go:16-29: `ExampleURLPatterns` uses `BookViewSet` and `Book`, which are defined in a different file, example_serializer_test.go.
+  - **The problem:** pkg.go.dev shows this example as its function body only. A reader sees `&BookViewSet{}` with no definition.
+  - **The fix:** add "BookViewSet and Book are the Serializer example's" to its comment. Or register `rest.Resource[Book](...)` in both includes, so the example needs nothing from the other file.
 
 ## Done well
-- `ToInternal` now has one plain `if` per rule, after an early `return` for a PATCH without `name`. That replaces the empty `case`, and it reads in the same order as `stringValue` (rest/fields.go:193-215): trim, then blank, max_length and NUL.
-- `maxTitle` names the limit once, and the message is built from it with `fmt.Sprintf`, so the example no longer teaches copying magic numbers.
-- The `Serializer` doc now matches what the router does, which I traced in the code and saw in the probe: `FieldError` under its field, `ValidationError` under `non_field_errors`, plain errors as 500, and unique violations as 400.
+- `ToInternal` now trims before the blank check, then checks max_length and NUL. That is the same order as the library's own `stringValue` (/mnt/nvme0n1p2/oss/go-painless/rest/fields.go:194-222), so whitespace-only names get the blank 400.
+- The `Serializer` doc (/mnt/nvme0n1p2/oss/go-painless/rest/serializer.go:68-77) now matches the code. `uniqueError` (/mnt/nvme0n1p2/oss/go-painless/rest/viewset.go:615-631) puts a single unique field's error under its name and a `UniqueTogether` error under `non_field_errors`. `customWriter.write` (viewset.go:516-523) moves plain `ValidationError` messages under `non_field_errors`.
+- Error handling is in one place:
+  - `asValidationErrors` (/mnt/nvme0n1p2/oss/go-painless/rest/errors.go:314-338) applies DRF's "Invalid input." to every error that reaches the client.
+  - `handler.run` (/mnt/nvme0n1p2/oss/go-painless/rest/router.go:331-365) logs the stack only for server errors and never sends internals.
 
 Verdict: Ready
