@@ -350,10 +350,11 @@ func viewSetActions(name string, outer any) ([]extraAction, []problem) {
 	return actions, problems
 }
 
-// classAttributes returns a value of the type of the struct field f, a
-// class attribute such as PaginationClass, with the attributes in its tag
-// set: page_size:"50" sets PageSize. It reports unknown attributes and
-// values that don't suit the field under obj.
+// classAttributes reads the tag of f, a viewset field that holds a class,
+// such as PaginationClass. It returns a value of f's type with the
+// attributes the tag names set, page_size:"50" setting PageSize, and
+// reports under obj any attribute the type lacks or value that doesn't
+// suit it.
 func classAttributes(obj string, f reflect.StructField) (reflect.Value, []problem) {
 	v := reflect.New(f.Type).Elem()
 	pairs, err := parseTag(f.Tag)

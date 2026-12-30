@@ -37,15 +37,9 @@ type URLConf struct {
 	patterns []URLPattern
 }
 
-// URLPatterns is a project's urls.go, like Django's ROOT_URLCONF:
-//
-//	var URLs = rest.URLPatterns(
-//	    rest.Include("api/", catalog.URLs),
-//	    rest.Include("api/", blog.URLs),
-//	)
-//
-// Pass it to Commands for runserver, or call its Handler to mount it in gin,
-// chi or net/http.
+// URLPatterns is a project's urls.go, like Django's ROOT_URLCONF: one
+// Include per app, as in the example. Pass it to Commands for runserver, or
+// call its Handler to mount it in gin, chi or net/http.
 func URLPatterns(patterns ...URLPattern) URLConf {
 	return URLConf{patterns: slices.Clone(patterns)}
 }

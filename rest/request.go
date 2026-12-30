@@ -65,10 +65,8 @@ func (r *Request) data() any {
 // tags, as json.Unmarshal does. Keys v has no field for are ignored, as DRF
 // ignores them, and an empty body leaves v unchanged. A value of the wrong
 // type, such as a number for a string field, raises 400
-// {"detail": "JSON parse error - ..."}.
-//
-//	var in struct{ Name string `json:"name"` }
-//	r.Decode(&in)
+// {"detail": "JSON parse error - ..."}. The Serializer example's ToInternal
+// uses it.
 func (r *Request) Decode(v any) {
 	encoded, err := renderJSON(r.data())
 	Check(err)

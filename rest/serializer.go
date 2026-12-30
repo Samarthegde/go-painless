@@ -67,22 +67,8 @@ func (ModelSerializer[T]) modelInfo() (*painless.ModelInfo, error) { return pain
 
 // Serializer is implemented by hand-written serializers of model T, whose
 // JSON differs from the model's fields, like DRF's plain Serializer. Name it
-// in a viewset's SerializerClass field in place of a ModelSerializer:
-//
-//	func (ProductOut) ToRepresentation(r *rest.Request, p *catalog.Product) any {
-//	    return productJSON{Name: p.Title, DisplayPrice: fmt.Sprintf("$%.2f", p.Price)}
-//	}
-//
-//	func (ProductOut) ToInternal(r *rest.Request, p *catalog.Product) {
-//	    var in productInput
-//	    r.Decode(&in)
-//	    if in.Name == "" {
-//	        rest.Raise(rest.FieldError("name", "This field is required."))
-//	    }
-//	    p.Title = in.Name
-//	}
-//
-// Errors it raises are answered as from any hook: ValidationError and
+// in a viewset's SerializerClass field in place of a ModelSerializer, as
+// the example does. Errors it raises are answered as from any hook: ValidationError and
 // FieldError with 400, a plain error with 500.
 type Serializer[T any] interface {
 	// ToRepresentation returns obj as the value rendered to JSON, such as a

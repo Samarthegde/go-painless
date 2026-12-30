@@ -189,8 +189,6 @@ func clientError(err error) error {
 // Response is what an extra action returns, like DRF's Response: Data
 // rendered as JSON with Status and Headers. Status 0 is 200, and nil Data
 // sends no body.
-//
-//	return rest.Response{Status: http.StatusAccepted, Data: map[string]string{"status": "queued"}}
 type Response struct {
 	Status  int // 200 when 0
 	Data    any

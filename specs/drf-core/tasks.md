@@ -1,6 +1,6 @@
 # Tasks
 
-Status: Verifying (spec revised for DRF's terms, DRF's declared-field order, django-filter's value handling, the review's spec corrections, and DRF's error shapes outside serializers, accepted again on 2026-12-30)
+Status: Done (spec revised for DRF's terms, DRF's declared-field order, django-filter's value handling, the review's spec corrections, and DRF's error shapes outside serializers, accepted again on 2026-12-30)
 
 ## Tasks
 
@@ -31,7 +31,7 @@ every case their tests covered.
 - [x] T7: `GetObject`, detail and list actions with `rest.Response`, hand-written `rest.Serializer[T]`, and inline options (`rest.Resource[T]`, `rest.Allow`, `rest.Filter`, `rest.Search`, `rest.Sort`, options on `Register` overriding `Meta()`) (AC6, AC7, AC8)
   - Files: rest/viewset.go, rest/router.go, rest/resource.go, rest/serializer.go, rest/hooks.go, rest/errors.go, rest/actions_test.go, rest/custom_test.go, rest/resource_test.go, rest/router_test.go
 - [x] T13: `*rest.Request` replaces `*rest.Context` (embeds `*http.Request`; `Data`, `QueryParams`, `DB`, `Action`, `Kwargs`, `Decode`), and errors are raised: `rest.Raise`, `Check`, `Must`, `Save`, `Delete`, recovered by the router; hooks lose their error results, `GetObject` raises its 404, `rest.QuerySet[T]` alias, `rest.Serializer[T]` with `ToRepresentation(r, obj) any` and `ToInternal(r, obj)`; every existing test moved to the new signatures (AC2, AC5, AC6, AC7)
-  - Files: rest/context.go, rest/request.go, rest/raise.go, rest/raise_test.go, rest/errors.go, rest/render.go, rest/viewset.go, rest/hooks.go, rest/serializer.go, rest/validate.go, rest/fields.go, rest/router.go, rest/resource.go, rest/serializer_test.go, rest/validate_test.go, rest/write_test.go, rest/hooks_test.go, rest/checks_test.go, rest/actions_test.go, rest/custom_test.go, rest/resource_test.go, rest/router_test.go, rest/errors_test.go
+  - Files: rest/context.go, rest/request.go, rest/raise.go, rest/raise_test.go, rest/errors.go, rest/render.go, rest/viewset.go, rest/hooks.go, rest/serializer.go, rest/validate.go, rest/fields.go, rest/router.go, rest/resource.go, rest/serializer_test.go, rest/validate_test.go, rest/write_test.go, rest/hooks_test.go, rest/checks_test.go, rest/actions_test.go, rest/custom_test.go, rest/resource_test.go, rest/router_test.go, rest/errors_test.go, rest/example_test.go, rest/example_serializer_test.go
 - [x] T14: `class Meta` as struct tags (`fields`, `exclude`, `read_only_fields`, `write_only_fields`; `lookup_field`, `http_method_names`, and the filter tags `filterset_fields`, `search_fields`, `ordering_fields`, `ordering`, checked here and used in phase 6) with unknown-key checks; the `SerializerClass` field; actions declared with `_ rest.Action` tags; `rest.Resource[T](rest.Allow(...))` and `Allow` on `Register` only, removing `Filter`, `Search`, `Sort` and the `Meta()` methods (AC1, AC3, AC6, AC8)
   - Files: rest/tags.go, rest/tags_test.go, rest/serializer.go, rest/viewset.go, rest/resource.go, rest/hooks.go, rest/router.go, rest/serializer_test.go, rest/write_test.go, rest/hooks_test.go, rest/checks_test.go, rest/actions_test.go, rest/custom_test.go, rest/resource_test.go, rest/router_test.go, rest/validate_test.go, rest/raise_test.go
 
