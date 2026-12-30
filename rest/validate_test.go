@@ -146,7 +146,7 @@ func (fx validationFixture) fill(s string) string {
 func (fx validationFixture) validate(t *testing.T, s modelSerializer, data string, partial bool) ([]fieldValue, error) {
 	t.Helper()
 	obj := decodeObject(t, fx.fill(data))
-	return mustPlan(t, s).toInternal(testContext(fx.db), obj, partial, 0)
+	return mustPlan(t, s).toInternal(testRequest(fx.db), obj, partial, 0)
 }
 
 // values maps each validated field's name to its value.
@@ -239,7 +239,7 @@ func TestValidationMessages(t *testing.T) {
 				maps.Copy(data, decodeObject(t, fx.fill(tt.change)))
 			}
 			delete(data, tt.remove)
-			got, err := mustPlan(t, product).toInternal(testContext(fx.db), data, false, 0)
+			got, err := mustPlan(t, product).toInternal(testRequest(fx.db), data, false, 0)
 			if tt.errors != "" {
 				if err == nil {
 					t.Fatalf("valid; want errors %s", tt.errors)

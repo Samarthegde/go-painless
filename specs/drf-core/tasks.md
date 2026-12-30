@@ -30,18 +30,18 @@ every case their tests covered.
   - Files: rest/hooks.go, rest/viewset.go, rest/serializer.go, rest/router.go, rest/hooks_test.go, rest/checks_test.go, rest/validate.go
 - [x] T7: `GetObject`, detail and list actions with `rest.Response`, hand-written `rest.Serializer[T]`, and inline options (`rest.Resource[T]`, `rest.Allow`, `rest.Filter`, `rest.Search`, `rest.Sort`, options on `Register` overriding `Meta()`) (AC6, AC7, AC8)
   - Files: rest/viewset.go, rest/router.go, rest/resource.go, rest/serializer.go, rest/hooks.go, rest/errors.go, rest/actions_test.go, rest/custom_test.go, rest/resource_test.go, rest/router_test.go
-- [ ] T13: `*rest.Request` replaces `*rest.Context` (embeds `*http.Request`; `Data`, `QueryParams`, `DB`, `Action`, `Kwargs`, `Decode`), and errors are raised: `rest.Raise`, `Check`, `Must`, `Save`, `Delete`, recovered by the router; hooks lose their error results, `GetObject` raises its 404, `rest.QuerySet[T]` alias, `rest.Serializer[T]` with `ToRepresentation(r, obj) any` and `ToInternal(r, obj)`; every existing test moved to the new signatures (AC2, AC5, AC6, AC7)
-  - Files: rest/context.go, rest/request.go, rest/raise.go, rest/raise_test.go, rest/errors.go, rest/viewset.go, rest/hooks.go, rest/serializer.go, rest/validate.go, rest/fields.go, rest/router.go, rest/resource.go, rest/serializer_test.go, rest/validate_test.go, rest/write_test.go, rest/hooks_test.go, rest/checks_test.go, rest/actions_test.go, rest/custom_test.go, rest/resource_test.go, rest/router_test.go, rest/errors_test.go
-- [ ] T14: `class Meta` as struct tags (`fields`, `exclude`, `read_only_fields`, `write_only_fields`; `lookup_field`, `http_method_names`, and the filter tags `filterset_fields`, `search_fields`, `ordering_fields`, `ordering`, checked here and used in phase 6) with unknown-key checks; the `SerializerClass` field; actions declared with `_ rest.Action` tags; `rest.Resource[T](rest.Allow(...))` and `Allow` on `Register` only, removing `Filter`, `Search`, `Sort` and the `Meta()` methods (AC1, AC3, AC6, AC8)
-  - Files: rest/tags.go, rest/tags_test.go, rest/serializer.go, rest/viewset.go, rest/resource.go, rest/hooks.go, rest/router.go, rest/serializer_test.go, rest/write_test.go, rest/hooks_test.go, rest/checks_test.go, rest/actions_test.go, rest/custom_test.go, rest/resource_test.go, rest/router_test.go, rest/validate_test.go
+- [x] T13: `*rest.Request` replaces `*rest.Context` (embeds `*http.Request`; `Data`, `QueryParams`, `DB`, `Action`, `Kwargs`, `Decode`), and errors are raised: `rest.Raise`, `Check`, `Must`, `Save`, `Delete`, recovered by the router; hooks lose their error results, `GetObject` raises its 404, `rest.QuerySet[T]` alias, `rest.Serializer[T]` with `ToRepresentation(r, obj) any` and `ToInternal(r, obj)`; every existing test moved to the new signatures (AC2, AC5, AC6, AC7)
+  - Files: rest/context.go, rest/request.go, rest/raise.go, rest/raise_test.go, rest/errors.go, rest/render.go, rest/viewset.go, rest/hooks.go, rest/serializer.go, rest/validate.go, rest/fields.go, rest/router.go, rest/resource.go, rest/serializer_test.go, rest/validate_test.go, rest/write_test.go, rest/hooks_test.go, rest/checks_test.go, rest/actions_test.go, rest/custom_test.go, rest/resource_test.go, rest/router_test.go, rest/errors_test.go
+- [x] T14: `class Meta` as struct tags (`fields`, `exclude`, `read_only_fields`, `write_only_fields`; `lookup_field`, `http_method_names`, and the filter tags `filterset_fields`, `search_fields`, `ordering_fields`, `ordering`, checked here and used in phase 6) with unknown-key checks; the `SerializerClass` field; actions declared with `_ rest.Action` tags; `rest.Resource[T](rest.Allow(...))` and `Allow` on `Register` only, removing `Filter`, `Search`, `Sort` and the `Meta()` methods (AC1, AC3, AC6, AC8)
+  - Files: rest/tags.go, rest/tags_test.go, rest/serializer.go, rest/viewset.go, rest/resource.go, rest/hooks.go, rest/router.go, rest/serializer_test.go, rest/write_test.go, rest/hooks_test.go, rest/checks_test.go, rest/actions_test.go, rest/custom_test.go, rest/resource_test.go, rest/router_test.go, rest/validate_test.go, rest/raise_test.go
 
 ### Phase 4: A Django project layout with runserver and startapp
 
-- [ ] T15: `painless.Manage` accepts commands as well as apps (a `Command` type; `help` lists them), so packages built on the ORM can add their own (AC12)
+- [x] T15: `painless.Manage` accepts commands as well as apps (a `Command` type; `help` lists them), so packages built on the ORM can add their own (AC12)
   - Files: manage.go, manage_test.go
-- [ ] T16: `rest.URLPatterns`, `rest.Include` with one router and API root per prefix, and `URLPatterns.Handler(db, settings)` (AC12)
+- [x] T16: `rest.URLPatterns`, `rest.Include` with one router and API root per prefix, and `URLPatterns.Handler(db, settings)` (AC12)
   - Files: rest/urls.go, rest/urls_test.go, rest/router.go
-- [ ] T17: `rest.Commands(urls, settings)`: `runserver [addr]` (Django's system-check and startup lines, the unapplied-migrations warning, port-in-use error) and `startapp <name>` (four starter files that compile, Django's refusals) (AC12)
+- [x] T17: `rest.Commands(urls, settings)`: `runserver [addr]` (Django's system-check and startup lines, the unapplied-migrations warning, port-in-use error) and `startapp <name>` (four starter files that compile, Django's refusals) (AC12)
   - Files: rest/commands.go, rest/commands_test.go
 
 ### Phase 5: Dates and declared fields
@@ -86,9 +86,15 @@ every case their tests covered.
 
 ## Not checked by you
 
-None yet. One line per check you skipped, such as by saying continue without trying it.
 (Phases 1 and 2 were tried by you. Phase 3's first style was tried by you on 2026-12-30 and
-rejected as reading like Go; its rework is not tried yet.)
+rejected as reading like Go.)
+
+- Phase 3 rework (T13, T14): a viewset written with `*rest.Request`, raised errors
+  (`rest.Raise`, `Check`, `Must`), `Meta` as struct tags, `SerializerClass` and `_ rest.Action`
+  tags, served over HTTP. You said continue on 2026-12-30 without trying it.
+- Phase 4 (T15, T16, T17): `manage help` listing runserver and startapp, `runserver` with its
+  startup lines, unapplied-migrations warning and port-in-use error, `startapp` and its
+  refusals, `rest.Include` prefixes. You said continue on 2026-12-30 without trying it.
 
 ## Explained by you
 

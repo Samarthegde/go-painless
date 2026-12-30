@@ -47,18 +47,26 @@ func writeJSON(w http.ResponseWriter, log *slog.Logger, status int, data any) {
 	}
 }
 
-// writeError answers err with DRF's status and body for it: 400 with the
-// messages of a validation error, an APIError's status and detail, and 500
-// with a generic detail for anything else. The details of a 500 are logged,
-// never sent.
-func writeError(w http.ResponseWriter, log *slog.Logger, err error) {
+// clientResponse returns DRF's status and body for an error that is the
+// client's: 400 with the messages of a validation error, or an APIError's
+// status and detail. It reports false for any other error, a server error.
+func clientResponse(err error) (int, any, bool) {
 	if ve, ok := asValidationErrors(err); ok {
-		writeJSON(w, log, http.StatusBadRequest, ve.body())
-		return
+		return http.StatusBadRequest, ve.body(), true
 	}
 	var apiErr APIError
 	if errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status <= 599 {
-		writeJSON(w, log, apiErr.Status, detailBody{Detail: apiErr.Detail})
+		return apiErr.Status, detailBody{Detail: apiErr.Detail}, true
+	}
+	return 0, nil, false
+}
+
+// writeError answers err with DRF's status and body for it, as
+// clientResponse gives them, and with 500 and a generic detail for anything
+// else. The details of a 500 are logged, never sent.
+func writeError(w http.ResponseWriter, log *slog.Logger, err error) {
+	if status, body, ok := clientResponse(err); ok {
+		writeJSON(w, log, status, body)
 		return
 	}
 	log.Error("painless: request failed", "error", err)

@@ -9,8 +9,10 @@
 //	{"title": ["This field is required."]}           // 400, a validation error
 //	{"detail": "No Product matches the given query."} // 404
 //
-// Hooks and actions report failures by returning errors such as
-// ValidationError, FieldError, NotFound or an APIError, like raising DRF's
-// exceptions. Any other error is answered with a generic 500, so internals
-// never reach the client.
+// Hooks and actions take a *Request and stop a request by raising an
+// error, as DRF code raises an exception: Raise with ValidationError,
+// FieldError, NotFound or an APIError. Check and Must raise the errors of
+// ORM calls, and GetObject raises its own 404. Any other error, and any
+// other panic, is answered with a generic 500, so internals never reach the
+// client.
 package rest

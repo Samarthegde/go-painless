@@ -26,7 +26,8 @@ const DatabaseURLEnv = "DATABASE_URL"
 
 // Manage runs the management command named by the program's arguments, like
 // Django's manage.py, and exits with its status. Call it from your project's
-// cmd/manage/main.go with every app. That file also needs a blank import of
+// cmd/manage/main.go with every app, and with any commands that other
+// packages add, such as rest.Commands. That file also needs a blank import of
 // each app's migrations package, such as _ "shop/catalog/migrations", so
 // migrate can find its migrations; makemigrations prints the line to add.
 //
@@ -34,48 +35,68 @@ const DatabaseURLEnv = "DATABASE_URL"
 //	    painless.Manage(painless.App("catalog", catalog.Category{}, catalog.Product{}))
 //	}
 //
-// It runs the startup checks first. The commands are makemigrations,
-// migrate, showmigrations and sqlmigrate; run it without arguments for help.
-// migrate and showmigrations use the database at the DATABASE_URL
-// environment variable (see DatabaseURLEnv); makemigrations and sqlmigrate
-// need no database.
-func Manage(apps ...AppConfig) {
+// It runs the startup checks first. The built-in commands are
+// makemigrations, migrate, showmigrations and sqlmigrate; run it without
+// arguments for help, which lists added commands too. migrate and
+// showmigrations use the database at the DATABASE_URL environment variable
+// (see DatabaseURLEnv); makemigrations and sqlmigrate need no database.
+func Manage(options ...ManageOption) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	m := &manager{
-		apps: apps, migrations: migrate.DefaultRegistry(),
-		stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, getenv: os.Getenv,
+		migrations: migrate.DefaultRegistry(),
+		stdin:      os.Stdin, stdout: os.Stdout, stderr: os.Stderr, getenv: os.Getenv,
 	}
+	m.install(options)
 	code := m.run(ctx, os.Args[1:])
 	stop()
 	os.Exit(code)
 }
 
-// manager runs one management command. Tests fill it with their own
-// migrations, input and output.
-type manager struct {
-	apps           []AppConfig
-	migrations     *migrate.Registry
-	stdin          io.Reader
-	stdout, stderr io.Writer
-	getenv         func(string) string
-	workDir        string // where makemigrations looks for go.mod; "" means the current directory
+// ManageOption is what Manage accepts: an app made by App, a Command, or
+// Commands.
+type ManageOption interface {
+	installIn(m *manager)
 }
 
-const usage = `Usage: go run ./cmd/manage <command> [arguments]
+func (a AppConfig) installIn(m *manager) { m.apps = append(m.apps, a) }
 
-Commands:
-  makemigrations [app...] [--name x] [--dry-run] [--check] [--noinput]
-      Write new migrations for model changes.
-  migrate [app] [migration or zero] [--plan]
-      Apply or roll back migrations.
-  showmigrations [app...]
-      List migrations, with [X] for applied ones.
-  sqlmigrate <app> <migration> [--backwards]
-      Print a migration's SQL without running it.
+// Command is a management command that a package adds to Manage beside the
+// built-in ones, as Django apps add commands to manage.py. Manage runs the
+// startup checks before Run, so the models are registered.
+type Command struct {
+	// Name is the word that selects the command, such as "runserver".
+	Name string
+	// Args is the arguments as help shows them, such as "[addr]".
+	Args string
+	// Help is the one line that help shows below the name.
+	Help string
+	// Run runs the command with the arguments after its name. A UsageError
+	// prints its message and the help, and exits with status 2; any other
+	// error prints its message and exits with status 1.
+	Run func(ctx context.Context, env CommandEnv, args []string) error
+}
 
-migrate and showmigrations use the database at $DATABASE_URL.
-makemigrations and sqlmigrate need no database.
-`
+func (c Command) installIn(m *manager) { m.added = append(m.added, c) }
+
+// Commands is several commands, as a package that adds more than one
+// returns them.
+type Commands []Command
+
+func (cs Commands) installIn(m *manager) { m.added = append(m.added, cs...) }
+
+// CommandEnv is what Manage gives a Command: the program's input and output,
+// its environment and its migrations.
+type CommandEnv struct {
+	Stdin          io.Reader
+	Stdout, Stderr io.Writer
+	// Getenv reads an environment variable, such as DatabaseURLEnv.
+	Getenv func(key string) string
+	// Dir is the directory the command runs in.
+	Dir string
+	// Migrations holds every migration the program registered, as migrate
+	// applies them.
+	Migrations *migrate.Registry
+}
 
 // exitStatus ends a command with a status and no further message, as
 // makemigrations --check does when changes are pending.
@@ -83,39 +104,131 @@ type exitStatus int
 
 func (e exitStatus) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
 
-// usageError reports arguments a command does not accept.
-type usageError struct{ msg string }
+// UsageError reports arguments that a command does not accept. Manage prints
+// Msg and the help, and exits with status 2.
+type UsageError struct{ Msg string }
 
-func (e usageError) Error() string { return e.msg }
+func (e UsageError) Error() string { return e.Msg }
 
-type command func(m *manager, ctx context.Context, args []string) error
+// manager runs one management command. Tests fill it with their own
+// migrations, input and output.
+type manager struct {
+	apps           []AppConfig
+	added          []Command
+	migrations     *migrate.Registry
+	stdin          io.Reader
+	stdout, stderr io.Writer
+	getenv         func(string) string
+	workDir        string // where commands run; "" means the current directory
+}
 
-var commands = map[string]command{
-	"makemigrations": (*manager).makemigrations,
-	"migrate":        (*manager).migrate,
-	"showmigrations": (*manager).showmigrations,
-	"sqlmigrate":     (*manager).sqlmigrate,
+func (m *manager) install(options []ManageOption) {
+	for _, o := range options {
+		o.installIn(m)
+	}
+}
+
+// builtin is one of Manage's own commands.
+type builtin struct {
+	args, help string
+	run        func(m *manager, ctx context.Context, args []string) error
+}
+
+var builtins = map[string]builtin{
+	"makemigrations": {"[app...] [--name x] [--dry-run] [--check] [--noinput]", "Write new migrations for model changes.", (*manager).makemigrations},
+	"migrate":        {"[app] [migration or zero] [--plan]", "Apply or roll back migrations.", (*manager).migrate},
+	"showmigrations": {"[app...]", "List migrations, with [X] for applied ones.", (*manager).showmigrations},
+	"sqlmigrate":     {"<app> <migration> [--backwards]", "Print a migration's SQL without running it.", (*manager).sqlmigrate},
+}
+
+// usage is the help: every command, built-in or added, in alphabetical order.
+func (m *manager) usage() string {
+	type entry struct{ name, args, help string }
+	entries := make([]entry, 0, len(builtins)+len(m.added))
+	for name, b := range builtins {
+		entries = append(entries, entry{name, b.args, b.help})
+	}
+	for _, c := range m.added {
+		entries = append(entries, entry{c.Name, c.Args, c.Help})
+	}
+	slices.SortFunc(entries, func(a, b entry) int { return strings.Compare(a.name, b.name) })
+	var b strings.Builder
+	b.WriteString("Usage: go run ./cmd/manage <command> [arguments]\n\nCommands:\n")
+	for _, e := range entries {
+		b.WriteString(strings.TrimRight("  "+e.name+" "+e.args, " ") + "\n")
+		if e.help != "" {
+			b.WriteString("      " + e.help + "\n")
+		}
+	}
+	b.WriteString("\nmigrate and showmigrations use the database at $DATABASE_URL.\nmakemigrations and sqlmigrate need no database.\n")
+	return b.String()
+}
+
+// checkAdded reports an added command without a name or Run, or whose name
+// another command already has.
+func (m *manager) checkAdded() error {
+	seen := map[string]bool{}
+	for _, c := range m.added {
+		switch {
+		case c.Name == "" || c.Run == nil:
+			return fmt.Errorf("painless: an added command needs a Name and a Run; got %q", c.Name)
+		case seen[c.Name]:
+			return fmt.Errorf("painless: the command %q is added twice", c.Name)
+		}
+		if _, ok := builtins[c.Name]; ok {
+			return fmt.Errorf("painless: the command %q is built in and can't be added", c.Name)
+		}
+		seen[c.Name] = true
+	}
+	return nil
+}
+
+// lookup returns the function that runs the command called name.
+func (m *manager) lookup(name string) (func(ctx context.Context, args []string) error, bool) {
+	if b, ok := builtins[name]; ok {
+		return func(ctx context.Context, args []string) error { return b.run(m, ctx, args) }, true
+	}
+	for _, c := range m.added {
+		if c.Name == name {
+			return func(ctx context.Context, args []string) error {
+				dir, err := m.dir()
+				if err != nil {
+					return err
+				}
+				env := CommandEnv{
+					Stdin: m.stdin, Stdout: m.stdout, Stderr: m.stderr,
+					Getenv: m.getenv, Dir: dir, Migrations: m.migrations,
+				}
+				return c.Run(ctx, env, args)
+			}, true
+		}
+	}
+	return nil, false
 }
 
 // run runs the command in args and returns the exit status: 0 on success, 1
 // on failure, 2 for wrong arguments.
 func (m *manager) run(ctx context.Context, args []string) int {
+	if err := m.checkAdded(); err != nil {
+		fmt.Fprintln(m.stderr, err)
+		return 1
+	}
 	if len(args) == 0 || slices.Contains([]string{"help", "-h", "-help", "--help"}, args[0]) {
-		fmt.Fprint(m.stdout, usage)
+		fmt.Fprint(m.stdout, m.usage())
 		return 0
 	}
-	cmd, ok := commands[args[0]]
+	cmd, ok := m.lookup(args[0])
 	if !ok {
-		fmt.Fprintf(m.stderr, "Unknown command: %q\n\n%s", args[0], usage)
+		fmt.Fprintf(m.stderr, "Unknown command: %q\n\n%s", args[0], m.usage())
 		return 2
 	}
 	if err := Setup(m.apps...); err != nil {
 		fmt.Fprintln(m.stderr, err)
 		return 1
 	}
-	err := cmd(m, ctx, args[1:])
+	err := cmd(ctx, args[1:])
 	var status exitStatus
-	var bad usageError
+	var bad UsageError
 	switch {
 	case err == nil:
 		return 0
@@ -124,7 +237,7 @@ func (m *manager) run(ctx context.Context, args []string) int {
 	case errors.Is(err, flag.ErrHelp):
 		return 0
 	case errors.As(err, &bad):
-		fmt.Fprintf(m.stderr, "%s\n\n%s", bad.msg, usage)
+		fmt.Fprintf(m.stderr, "%s\n\n%s", bad.Msg, m.usage())
 		return 2
 	default:
 		fmt.Fprintln(m.stderr, err)
@@ -164,7 +277,7 @@ func parseArgs(fs *flag.FlagSet, args []string) ([]string, error) {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil, err
 		}
-		return nil, usageError{err.Error()}
+		return nil, UsageError{err.Error()}
 	}
 	return positional, nil
 }
@@ -344,7 +457,7 @@ func (m *manager) migrate(ctx context.Context, args []string) (err error) {
 		return err
 	}
 	if len(pos) > 2 {
-		return usageError{"migrate takes at most an app and a migration name"}
+		return UsageError{"migrate takes at most an app and a migration name"}
 	}
 	var app, name string
 	if len(pos) > 0 {
@@ -450,7 +563,7 @@ func (m *manager) sqlmigrate(_ context.Context, args []string) error {
 		return err
 	}
 	if len(pos) != 2 {
-		return usageError{"sqlmigrate takes an app and a migration name, such as: sqlmigrate catalog 0002"}
+		return UsageError{"sqlmigrate takes an app and a migration name, such as: sqlmigrate catalog 0002"}
 	}
 	g, err := m.migrations.Graph()
 	if err != nil {

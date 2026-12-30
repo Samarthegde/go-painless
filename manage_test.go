@@ -2,6 +2,7 @@ package painless
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net/url"
@@ -20,17 +21,17 @@ import (
 
 func library() AppConfig { return App("library", Author{}, Book{}) }
 
-// newManager returns a manager for apps with its own migrations, reading
+// newManager returns a manager for options with its own migrations, reading
 // stdin and using databaseURL as DATABASE_URL.
-func newManager(t *testing.T, migrations *migrate.Registry, stdin, databaseURL string, apps ...AppConfig) *manager {
+func newManager(t *testing.T, migrations *migrate.Registry, stdin, databaseURL string, options ...ManageOption) *manager {
 	t.Helper()
 	t.Cleanup(func() { registry.Store(nil) })
 	wd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &manager{
-		apps: apps, migrations: migrations, stdin: strings.NewReader(stdin),
+	m := &manager{
+		migrations: migrations, stdin: strings.NewReader(stdin),
 		getenv: func(key string) string {
 			if key == DatabaseURLEnv {
 				return databaseURL
@@ -39,6 +40,8 @@ func newManager(t *testing.T, migrations *migrate.Registry, stdin, databaseURL s
 		},
 		workDir: wd,
 	}
+	m.install(options)
+	return m
 }
 
 func runManager(m *manager, args ...string) (code int, stdout, stderr string) {
@@ -89,6 +92,105 @@ func TestManageUsage(t *testing.T) {
 	}
 	if code, _, errOut := runManager(m, "sqlmigrate", "library"); code != 2 || !strings.Contains(errOut, "sqlmigrate takes an app and a migration name") {
 		t.Errorf("sqlmigrate without a migration: status %d, stderr %q; want 2", code, errOut)
+	}
+}
+
+func TestManageHelpListsAddedCommands(t *testing.T) {
+	noop := func(context.Context, CommandEnv, []string) error { return nil }
+	m := newManager(t, migrate.NewRegistry(), "", "")
+	if _, out, _ := runManager(m, "help"); strings.Contains(out, "runserver") {
+		t.Errorf("help without added commands lists runserver:\n%s", out)
+	}
+	m = newManager(t, migrate.NewRegistry(), "", "", library(),
+		Commands{
+			{Name: "startapp", Args: "<name>", Help: "Write a new app's starter files.", Run: noop},
+			{Name: "runserver", Args: "[addr]", Help: "Serve the API.", Run: noop},
+		},
+		Command{Name: "check", Help: "Run the startup checks.", Run: noop},
+	)
+	code, out, _ := runManager(m, "help")
+	if code != 0 {
+		t.Fatalf("help: status %d", code)
+	}
+	for _, want := range []string{
+		"  runserver [addr]\n      Serve the API.\n",
+		"  startapp <name>\n      Write a new app's starter files.\n",
+		"  check\n      Run the startup checks.\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("help lacks %q:\n%s", want, out)
+		}
+	}
+	var order []int
+	for _, name := range []string{"check", "makemigrations", "migrate ", "runserver", "showmigrations", "sqlmigrate", "startapp"} {
+		order = append(order, strings.Index(out, "\n  "+name))
+	}
+	if slices.Contains(order, -1) || !slices.IsSorted(order) {
+		t.Errorf("help is not every command in alphabetical order (positions %v):\n%s", order, out)
+	}
+}
+
+func TestManageRunsAddedCommand(t *testing.T) {
+	migrations := migrate.NewRegistry()
+	var gotArgs []string
+	var gotEnv CommandEnv
+	var registered bool
+	cmd := Command{Name: "greet", Run: func(_ context.Context, env CommandEnv, args []string) error {
+		gotArgs, gotEnv, registered = args, env, registry.Load() != nil
+		fmt.Fprintln(env.Stdout, "hello")
+		return nil
+	}}
+	m := newManager(t, migrations, "", "postgres://example", library(), cmd)
+	code, out, errOut := runManager(m, "greet", "a", "--b")
+	if code != 0 || out != "hello\n" || errOut != "" {
+		t.Fatalf("status %d, stdout %q, stderr %q; want 0 and hello", code, out, errOut)
+	}
+	if !slices.Equal(gotArgs, []string{"a", "--b"}) {
+		t.Errorf("args %q, want [a --b]", gotArgs)
+	}
+	if !registered {
+		t.Error("the command ran before the models were registered")
+	}
+	if gotEnv.Dir != m.workDir || gotEnv.Migrations != migrations || gotEnv.Getenv(DatabaseURLEnv) != "postgres://example" || gotEnv.Stdin == nil || gotEnv.Stderr == nil {
+		t.Errorf("env %+v: want the manager's directory, migrations, environment and input", gotEnv)
+	}
+
+	ran := false
+	cmd.Run = func(context.Context, CommandEnv, []string) error { ran = true; return nil }
+	m = newManager(t, migrations, "", "", App("library", Typo{}), cmd)
+	if code, _, errOut := runManager(m, "greet"); code != 1 || ran || !strings.Contains(errOut, "max_lenght") {
+		t.Errorf("failing startup checks: status %d, ran %v, stderr %q; want 1 without running", code, ran, errOut)
+	}
+}
+
+func TestManageAddedCommandErrors(t *testing.T) {
+	fail := func(err error) Command {
+		return Command{Name: "fail", Run: func(context.Context, CommandEnv, []string) error { return err }}
+	}
+	m := newManager(t, migrate.NewRegistry(), "", "", fail(UsageError{"fail takes no arguments"}))
+	if code, _, errOut := runManager(m, "fail", "x"); code != 2 || !strings.HasPrefix(errOut, "fail takes no arguments\n\nUsage:") || !strings.Contains(errOut, "  fail\n") {
+		t.Errorf("usage error: status %d, stderr %q; want 2, the message and the help", code, errOut)
+	}
+	m = newManager(t, migrate.NewRegistry(), "", "", fail(errors.New("Error: That port is already in use.")))
+	if code, _, errOut := runManager(m, "fail"); code != 1 || errOut != "Error: That port is already in use.\n" {
+		t.Errorf("error: status %d, stderr %q; want 1 and the message alone", code, errOut)
+	}
+
+	noop := func(context.Context, CommandEnv, []string) error { return nil }
+	for _, tc := range []struct {
+		name  string
+		added Commands
+		want  string
+	}{
+		{"twice", Commands{{Name: "x", Run: noop}, {Name: "x", Run: noop}}, `painless: the command "x" is added twice`},
+		{"built in", Commands{{Name: "migrate", Run: noop}}, `painless: the command "migrate" is built in and can't be added`},
+		{"no run", Commands{{Name: "x"}}, `painless: an added command needs a Name and a Run; got "x"`},
+		{"no name", Commands{{Run: noop}}, `painless: an added command needs a Name and a Run; got ""`},
+	} {
+		m := newManager(t, migrate.NewRegistry(), "", "", tc.added)
+		if code, _, errOut := runManager(m, "help"); code != 1 || errOut != tc.want+"\n" {
+			t.Errorf("%s: status %d, stderr %q; want 1 and %q", tc.name, code, errOut, tc.want)
+		}
 	}
 }
 

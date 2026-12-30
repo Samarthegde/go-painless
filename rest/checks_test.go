@@ -1,57 +1,54 @@
 package rest
 
 import (
+	"fmt"
 	"strings"
 	"testing"
-
-	painless "github.com/Samarthegde/go-painless"
 )
 
 // Viewsets and serializers with mistakes in their hooks.
 
 type misspelledViewSet struct{ ModelViewSet[Product] }
 
-func (*misspelledViewSet) PerfromCreate(c *Context, p *Product) error { return nil }
+func (*misspelledViewSet) PerfromCreate(r *Request, p *Product) {}
 
-func (*misspelledViewSet) Getqueryset(c *Context) *painless.QuerySet[Product] { return nil }
+func (*misspelledViewSet) Getqueryset(r *Request) QuerySet[Product] { return nil }
 
 // PriceWithTax and Publish are the viewset's own methods, not hooks.
 func (*misspelledViewSet) PriceWithTax(p *Product) float64 { return p.Price * 1.2 }
 
-func (*misspelledViewSet) Publish(c *Context) (any, error) { return nil, nil }
+func (*misspelledViewSet) Publish(r *Request) Response { return Response{} }
 
 type wrongSignatureViewSet struct{ ModelViewSet[Product] }
 
-func (*wrongSignatureViewSet) PerformCreate(c *Context) error { return nil }
+func (*wrongSignatureViewSet) PerformCreate(r *Request) error { return nil }
 
-func (wrongSignatureViewSet) GetObject(c *Context) (Product, error) { return Product{}, nil }
+func (wrongSignatureViewSet) GetObject(r *Request) (*Product, error) { return nil, nil }
 
-type typoSerializerViewSet struct{ ModelViewSet[Product] }
-
-func (*typoSerializerViewSet) Meta() Meta { return Meta{Serializer: &typoSerializer{}} }
+type typoSerializerViewSet struct {
+	ModelViewSet[Product]
+	SerializerClass typoSerializer
+}
 
 type typoSerializer struct{ ModelSerializer[Product] }
 
-func (typoSerializer) ValidateTitel(c *Context, title string) (string, error) { return title, nil }
+func (typoSerializer) ValidateTitel(r *Request, title string) string { return title }
 
-func (typoSerializer) ValidateStock(c *Context, stock int64) (int64, error) { return stock, nil }
+func (typoSerializer) ValidateStock(r *Request, stock int64) int64 { return stock }
 
-func (typoSerializer) ValidateID(c *Context, id int64) (int64, error) { return id, nil }
+func (typoSerializer) ValidateID(r *Request, id int64) int64 { return id }
 
-func (typoSerializer) ValidateColour(c *Context, colour string) (string, error) { return colour, nil }
+func (typoSerializer) ValidateColour(r *Request, colour string) string { return colour }
 
-func (typoSerializer) Valdiate(c *Context, p *Product) error { return nil }
+func (typoSerializer) Valdiate(r *Request, p *Product) {}
 
 // FormatPrice is the serializer's own method.
 func (typoSerializer) FormatPrice(p *Product) string { return "" }
 
-type valueSerializerViewSet struct{ ModelViewSet[Product] }
-
-func (*valueSerializerViewSet) Meta() Meta { return Meta{Serializer: hookSerializer{}} }
-
-type mistypedHookViewSet struct{ ModelViewSet[Product] }
-
-func (*mistypedHookViewSet) Meta() Meta { return Meta{Serializer: &hookSerializer{}} }
+type mistypedHookViewSet struct {
+	ModelViewSet[Product]
+	SerializerClass hookSerializer
+}
 
 func handlerError(t *testing.T, register func(r *Router)) string {
 	t.Helper()
@@ -69,21 +66,19 @@ func TestHookProblems(t *testing.T) {
 		r.Register("misspelled", &misspelledViewSet{})
 		r.Register("signature", &wrongSignatureViewSet{})
 		r.Register("typos", &typoSerializerViewSet{})
-		r.Register("value", &valueSerializerViewSet{})
 		r.Register("mistyped", &mistypedHookViewSet{})
 	})
 	want := `painless: the API is misconfigured:
   misspelledViewSet.Getqueryset: looks like a misspelling of GetQueryset
   misspelledViewSet.PerfromCreate: looks like a misspelling of PerformCreate
-  wrongSignatureViewSet.GetObject: has signature func(*rest.Context) (rest.Product, error); want func(*rest.Context) (*rest.Product, error)
-  wrongSignatureViewSet.PerformCreate: has signature func(*rest.Context) error; want func(*rest.Context, *rest.Product) error
+  wrongSignatureViewSet.GetObject: has signature func(*rest.Request) (*rest.Product, error); want func(*rest.Request) *rest.Product
+  wrongSignatureViewSet.PerformCreate: has signature func(*rest.Request) error; want func(*rest.Request, *rest.Product)
   typoSerializer.Valdiate: looks like a misspelling of Validate
   typoSerializer.ValidateColour: Product has no field Colour
   typoSerializer.ValidateID: Product.ID is not a field this serializer writes, so ValidateID is never called
-  typoSerializer.ValidateStock: has signature func(*rest.Context, int64) (int64, error); want func(*rest.Context, int) (int, error)
+  typoSerializer.ValidateStock: has signature func(*rest.Request, int64) int64; want func(*rest.Request, int) int
   typoSerializer.ValidateTitel: Product has no field Titel; did you mean ValidateTitle?
-  hookSerializer: pass a pointer to the serializer, such as &hookSerializer{}
-  hookSerializer.ValidatePublishedAt: has signature func(*rest.Context, *rest.Product) (*rest.Product, error); want func(*rest.Context, *time.Time) (*time.Time, error)`
+  hookSerializer.ValidatePublishedAt: has signature func(*rest.Request, *rest.Product) *rest.Product; want func(*rest.Request, *time.Time) *time.Time`
 	if got != want {
 		t.Errorf("error\n%s\nwant\n%s", got, want)
 	}
@@ -134,12 +129,16 @@ func TestEditDistance(t *testing.T) {
 	}
 }
 
-// returnsWrongSerializer gives a serializer of another model for one action.
+// returnsWrongSerializer gives a serializer of another model, a serializer
+// that isn't a pointer, and a value that isn't a serializer.
 type returnsWrongSerializer struct{ ModelViewSet[Product] }
 
-func (v *returnsWrongSerializer) GetSerializer(c *Context) any {
-	if c.Action == "list" {
+func (v *returnsWrongSerializer) GetSerializer(r *Request) any {
+	switch r.Action {
+	case "list":
 		return &ModelSerializer[Tag]{}
+	case "retrieve":
+		return validatingSerializer{}
 	}
 	return "not a serializer"
 }
@@ -155,9 +154,36 @@ func TestGetSerializerMistakesAreServerErrors(t *testing.T) {
 	}
 	expect(t, do(h, "GET", "/api/products/", ""), 500, `{"detail": "A server error occurred."}`)
 	expect(t, do(h, "POST", "/api/products/", `{"title": "x"}`), 500, `{"detail": "A server error occurred."}`)
-	for _, want := range []string{"which serializes shop.Tag, not shop.Product", "returned string, which is not a serializer"} {
+	p := newProduct(t, db, "Lamp", save(t, db, &Category{Name: "Lamps"}).ID)
+	expect(t, do(h, "GET", fmt.Sprintf("/api/products/%d/", p.ID), ""), 500, `{"detail": "A server error occurred."}`)
+	for _, want := range []string{"which serializes shop.Tag, not shop.Product", "returned string, which is not a serializer",
+		"pass a pointer to the serializer, such as &validatingSerializer{}"} {
 		if !strings.Contains(logged.String(), want) {
 			t.Errorf("log %q; want %q", logged, want)
 		}
+	}
+}
+
+// manyProblemsViewSet has a mistake of each kind, in one viewset.
+type manyProblemsViewSet struct {
+	ModelViewSet[Product] `lookup_field:"sulg"`
+	SerializerClass       fielsSerializer
+
+	_ Action `action:"Nope"`
+}
+
+func (*manyProblemsViewSet) PerfromCreate(*Request, *Product) {}
+
+func TestEveryProblemOfOneViewSetIsReported(t *testing.T) {
+	got := handlerError(t, func(r *Router) { r.Register("products", &manyProblemsViewSet{}) })
+	want := `painless: the API is misconfigured:
+  manyProblemsViewSet.PerfromCreate: looks like a misspelling of PerformCreate
+  fielsSerializer: unknown tag key "fiels"; did you mean fields?
+  fielsSerializer: unknown tag key "colour"; the keys are fields, exclude, read_only_fields, write_only_fields
+  fielsSerializer: tag key exclude is given twice
+  manyProblemsViewSet: lookup_field "sulg" is not a field of shop.Product
+  manyProblemsViewSet: action Nope: manyProblemsViewSet has no method Nope`
+	if got != want {
+		t.Errorf("error\n%s\nwant\n%s", got, want)
 	}
 }

@@ -32,7 +32,7 @@ func supportedType(t schema.FieldType) bool {
 }
 
 // representField returns the JSON value of field f, held in fv.
-func representField(c *Context, f *painless.Field, fv reflect.Value) (any, error) {
+func representField(r *Request, f *painless.Field, fv reflect.Value) (any, error) {
 	switch f.Type {
 	case schema.TypeForeignKey:
 		// With the null option, 0 means NULL; other keys are never 0 once saved.
@@ -41,7 +41,7 @@ func representField(c *Context, f *painless.Field, fv reflect.Value) (any, error
 		}
 		return nil, nil
 	case schema.TypeManyToMany:
-		return manyToManyIDs(c, fv)
+		return manyToManyIDs(r, fv)
 	}
 	if fv.Kind() == reflect.Pointer {
 		if fv.IsNil() {
@@ -88,14 +88,14 @@ type idsGetter interface {
 // manyToManyIDs returns the related ids of the ManyToMany in fv, never nil.
 // Lists prefetch them; when they were not loaded, as for an object from a
 // custom query, they are read with one query.
-func manyToManyIDs(c *Context, fv reflect.Value) ([]int64, error) {
+func manyToManyIDs(r *Request, fv reflect.Value) ([]int64, error) {
 	m2m := fv.Addr()
 	ids, loaded := m2m.Interface().(idsGetter).IDs()
 	if !loaded {
 		// ManyToMany[T].All(ctx, db) returns ([]T, error) for the related
 		// type T, which only reflection can call without knowing T.
 		out := m2m.MethodByName("All").Call([]reflect.Value{
-			reflect.ValueOf(c.Request.Context()), reflect.ValueOf(&c.DB).Elem(),
+			reflect.ValueOf(r.Context()), reflect.ValueOf(&r.DB).Elem(),
 		})
 		if err, _ := out[1].Interface().(error); err != nil {
 			return nil, err

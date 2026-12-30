@@ -100,7 +100,7 @@ type fieldValue struct {
 // *ValidationErrors returned with the values of the fields that are valid,
 // so their Validate<Field> hooks can still run; any other error is a
 // database failure.
-func (p *serializerPlan) toInternal(c *Context, data map[string]any, partial bool, instanceID int64) ([]fieldValue, error) {
+func (p *serializerPlan) toInternal(r *Request, data map[string]any, partial bool, instanceID int64) ([]fieldValue, error) {
 	var values []fieldValue
 	invalid := &ValidationErrors{}
 	fail := func(f *painless.Field, msgs ...string) {
@@ -131,9 +131,9 @@ func (p *serializerPlan) toInternal(c *Context, data map[string]any, partial boo
 		var err error
 		switch f.Type {
 		case schema.TypeForeignKey:
-			value, msgs, err = foreignKeyValue(c, f, raw)
+			value, msgs, err = foreignKeyValue(r, f, raw)
 		case schema.TypeManyToMany:
-			value, msgs, err = manyToManyValue(c, f, raw)
+			value, msgs, err = manyToManyValue(r, f, raw)
 		default:
 			value, msgs = toInternalValue(f, raw)
 		}
@@ -145,7 +145,7 @@ func (p *serializerPlan) toInternal(c *Context, data map[string]any, partial boo
 			continue
 		}
 		if f.Unique && value != nil {
-			taken, err := p.taken(c, instanceID, []*painless.Field{f}, []any{value})
+			taken, err := p.taken(r, instanceID, []*painless.Field{f}, []any{value})
 			if err != nil {
 				return nil, err
 			}
@@ -166,7 +166,7 @@ func (p *serializerPlan) toInternal(c *Context, data map[string]any, partial boo
 // plan all writes, against obj, the model struct with the input applied,
 // like DRF's UniqueTogetherValidator. A set with a NULL value is not
 // checked, since NULLs never collide.
-func (p *serializerPlan) checkUniqueTogether(c *Context, obj reflect.Value, instanceID int64) error {
+func (p *serializerPlan) checkUniqueTogether(r *Request, obj reflect.Value, instanceID int64) error {
 	writable := map[string]bool{}
 	for _, f := range p.fields {
 		writable[f.Name] = !f.readOnly
@@ -188,7 +188,7 @@ func (p *serializerPlan) checkUniqueTogether(c *Context, obj reflect.Value, inst
 		if null {
 			continue
 		}
-		taken, err := p.taken(c, instanceID, fields, args)
+		taken, err := p.taken(r, instanceID, fields, args)
 		if err != nil {
 			return err
 		}
@@ -217,7 +217,7 @@ func columnValue(f *painless.Field, fv reflect.Value) (any, bool) {
 
 // taken reports whether a row other than instanceID already has values in
 // fields, compared exactly, as Django's unique checks do.
-func (p *serializerPlan) taken(c *Context, instanceID int64, fields []*painless.Field, values []any) (bool, error) {
+func (p *serializerPlan) taken(r *Request, instanceID int64, fields []*painless.Field, values []any) (bool, error) {
 	conds := make([]string, len(fields))
 	for i, f := range fields {
 		conds[i] = fmt.Sprintf("%s = $%d", pgx.Identifier{f.Column}.Sanitize(), i+1)
@@ -225,7 +225,7 @@ func (p *serializerPlan) taken(c *Context, instanceID int64, fields []*painless.
 	sql := fmt.Sprintf("SELECT EXISTS (SELECT 1 FROM %s WHERE %s AND id <> $%d)",
 		pgx.Identifier{p.info.Table}.Sanitize(), strings.Join(conds, " AND "), len(fields)+1)
 	var exists bool
-	if err := c.DB.QueryRow(c.Request.Context(), sql, append(values, instanceID)...).Scan(&exists); err != nil {
+	if err := r.DB.QueryRow(r.Context(), sql, append(values, instanceID)...).Scan(&exists); err != nil {
 		return false, fmt.Errorf("painless: checking unique values of %s: %w", p.info.Label(), err)
 	}
 	return exists, nil
@@ -264,7 +264,7 @@ func verboseName(name string) string {
 
 // foreignKeyValue reads a foreign key's id, as DRF's PrimaryKeyRelatedField
 // does, and checks that the related row exists.
-func foreignKeyValue(c *Context, f *painless.Field, raw any) (any, []string, error) {
+func foreignKeyValue(r *Request, f *painless.Field, raw any) (any, []string, error) {
 	if _, isBool := raw.(bool); isBool {
 		return nil, []string{fmt.Sprintf(msgIncorrectType, "bool")}, nil
 	}
@@ -272,7 +272,7 @@ func foreignKeyValue(c *Context, f *painless.Field, raw any) (any, []string, err
 	if msg != "" {
 		return nil, []string{msg}, nil
 	}
-	existing, err := existingIDs(c, f.Related, []int64{id})
+	existing, err := existingIDs(r, f.Related, []int64{id})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -287,7 +287,7 @@ func foreignKeyValue(c *Context, f *painless.Field, raw any) (any, []string, err
 // ids that exist. Like DRF, it reports the first item that fails. Unlike
 // Python, which iterates an object's keys, it refuses a JSON object as not
 // a list.
-func manyToManyValue(c *Context, f *painless.Field, raw any) (any, []string, error) {
+func manyToManyValue(r *Request, f *painless.Field, raw any) (any, []string, error) {
 	items, ok := raw.([]any)
 	if !ok {
 		return nil, []string{fmt.Sprintf(msgNotAList, pythonType(raw))}, nil
@@ -315,7 +315,7 @@ func manyToManyValue(c *Context, f *painless.Field, raw any) (any, []string, err
 	if firstBad >= 0 {
 		toCheck = ids[:firstBad]
 	}
-	existing, err := existingIDs(c, f.Related, toCheck)
+	existing, err := existingIDs(r, f.Related, toCheck)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -332,14 +332,14 @@ func manyToManyValue(c *Context, f *painless.Field, raw any) (any, []string, err
 
 // existingIDs returns which of ids are rows of model m, in one query. 0 is
 // never a row.
-func existingIDs(c *Context, m *painless.ModelInfo, ids []int64) (map[int64]bool, error) {
+func existingIDs(r *Request, m *painless.ModelInfo, ids []int64) (map[int64]bool, error) {
 	ids = slices.DeleteFunc(slices.Clone(ids), func(id int64) bool { return id == 0 })
 	found := map[int64]bool{}
 	if len(ids) == 0 {
 		return found, nil
 	}
 	sql := "SELECT id FROM " + pgx.Identifier{m.Table}.Sanitize() + " WHERE id = ANY($1)"
-	rows, err := c.DB.Query(c.Request.Context(), sql, ids)
+	rows, err := r.DB.Query(r.Context(), sql, ids)
 	if err != nil {
 		return nil, fmt.Errorf("painless: checking %s ids: %w", m.Label(), err)
 	}

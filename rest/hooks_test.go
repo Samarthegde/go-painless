@@ -17,18 +17,18 @@ import (
 // inStockViewSet narrows the rows with super().get_queryset().
 type inStockViewSet struct{ ModelViewSet[Product] }
 
-func (v *inStockViewSet) GetQueryset(c *Context) *painless.QuerySet[Product] {
-	return v.ModelViewSet.GetQueryset(c).Filter("in_stock", true)
+func (v *inStockViewSet) GetQueryset(r *Request) QuerySet[Product] {
+	return v.ModelViewSet.GetQueryset(r).Filter("in_stock", true)
 }
 
 // listSerializerViewSet serializes lists with fewer fields.
 type listSerializerViewSet struct{ ModelViewSet[Product] }
 
-func (v *listSerializerViewSet) GetSerializer(c *Context) any {
-	if c.Action == "list" {
+func (v *listSerializerViewSet) GetSerializer(r *Request) any {
+	if r.Action == "list" {
 		return &productFieldsSerializer{}
 	}
-	return v.ModelViewSet.GetSerializer(c)
+	return v.ModelViewSet.GetSerializer(r)
 }
 
 // slugOnCreate sets a field, then saves with super().perform_create, and
@@ -39,104 +39,101 @@ type slugOnCreate struct {
 	inTx chan bool
 }
 
-func (v slugOnCreate) PerformCreate(c *Context, p *Product) error {
-	_, isTx := c.DB.(pgx.Tx)
+func (v slugOnCreate) PerformCreate(r *Request, p *Product) {
+	_, isTx := r.DB.(pgx.Tx)
 	v.inTx <- isTx
 	p.Slug = "made-by-hook"
-	return v.ModelViewSet.PerformCreate(c, p)
+	v.ModelViewSet.PerformCreate(r, p)
 }
 
 // notYours refuses every delete.
 type notYours struct{ ModelViewSet[Product] }
 
-func (*notYours) PerformDestroy(*Context, *Product) error {
-	return APIError{Status: http.StatusForbidden, Detail: "Not yours."}
+func (*notYours) PerformDestroy(*Request, *Product) {
+	Raise(APIError{Status: http.StatusForbidden, Detail: "Not yours."})
 }
 
 // checkedObject changes the object super().get_object() returns.
 type checkedObject struct{ ModelViewSet[Product] }
 
-func (v *checkedObject) GetObject(c *Context) (*Product, error) {
-	p, err := v.ModelViewSet.GetObject(c)
-	if err != nil {
-		return nil, err
-	}
+func (v *checkedObject) GetObject(r *Request) *Product {
+	p := v.ModelViewSet.GetObject(r)
 	p.Title += " (checked)"
-	return p, nil
+	return p
 }
 
 // hookSerializer has Validate<Field> hooks on pointer and value receivers
 // and a Validate hook.
 type hookSerializer struct{ ModelSerializer[Product] }
 
-func (*hookSerializer) ValidateTitle(c *Context, title string) (string, error) {
+func (*hookSerializer) ValidateTitle(r *Request, title string) string {
 	switch {
 	case title == "boom":
-		return "", errors.New("pq: lost connection")
+		Check(errors.New("pq: lost connection"))
 	case title == strings.ToUpper(title):
-		return "", ValidationError("No shouting.")
+		Raise(ValidationError("No shouting."))
 	}
-	return title + " (checked)", nil
+	return title + " (checked)"
 }
 
-func (hookSerializer) ValidateStock(c *Context, stock int) (int, error) {
+func (hookSerializer) ValidateStock(r *Request, stock int) int {
 	if stock > 100 {
-		return 0, errors.Join(FieldError("stock", "Too many."), FieldError("in_stock", "Check this too."))
+		Raise(errors.Join(FieldError("stock", "Too many."), FieldError("in_stock", "Check this too.")))
 	}
-	return stock * 2, nil
+	return stock * 2
 }
 
-func (hookSerializer) ValidateTags(c *Context, ids []int64) ([]int64, error) {
-	return slices.DeleteFunc(ids, func(id int64) bool { return id%2 == 0 }), nil
+func (hookSerializer) ValidateTags(r *Request, ids []int64) []int64 {
+	return slices.DeleteFunc(ids, func(id int64) bool { return id%2 == 0 })
 }
 
-func (hookSerializer) ValidateCategory(c *Context, category painless.ForeignKey[Category]) (painless.ForeignKey[Category], error) {
-	return category, nil
+func (hookSerializer) ValidateCategory(r *Request, category painless.ForeignKey[Category]) painless.ForeignKey[Category] {
+	return category
 }
 
-func (hookSerializer) ValidatePublishedAt(c *Context, at *Product) (*Product, error) {
-	return at, nil
+func (hookSerializer) ValidatePublishedAt(r *Request, at *Product) *Product {
+	return at
 }
 
-func (*hookSerializer) Validate(c *Context, p *Product) error {
+func (*hookSerializer) Validate(r *Request, p *Product) {
 	switch {
 	case p.Stock == 0:
-		return ValidationError("Sold out.")
+		Raise(ValidationError("Sold out."))
 	case p.Price > 0 && p.Price < 1:
-		return FieldError("price", "Too low.")
+		Raise(FieldError("price", "Too low."))
 	}
-	return nil
 }
 
-type hookViewSet struct{ ModelViewSet[Product] }
-
-func (*hookViewSet) Meta() Meta { return Meta{Serializer: &validatingSerializer{}} }
+type hookViewSet struct {
+	ModelViewSet[Product]
+	SerializerClass validatingSerializer
+}
 
 // validatingSerializer is hookSerializer without its mistyped
 // ValidatePublishedAt.
 type validatingSerializer struct{ ModelSerializer[Product] }
 
-func (*validatingSerializer) ValidateTitle(c *Context, title string) (string, error) {
-	return (&hookSerializer{}).ValidateTitle(c, title)
+func (*validatingSerializer) ValidateTitle(r *Request, title string) string {
+	return (&hookSerializer{}).ValidateTitle(r, title)
 }
 
-func (validatingSerializer) ValidateStock(c *Context, stock int) (int, error) {
-	return hookSerializer{}.ValidateStock(c, stock)
+func (validatingSerializer) ValidateStock(r *Request, stock int) int {
+	return hookSerializer{}.ValidateStock(r, stock)
 }
 
-func (validatingSerializer) ValidateTags(c *Context, ids []int64) ([]int64, error) {
-	return hookSerializer{}.ValidateTags(c, ids)
+func (validatingSerializer) ValidateTags(r *Request, ids []int64) []int64 {
+	return hookSerializer{}.ValidateTags(r, ids)
 }
 
-func (validatingSerializer) ValidateCategory(c *Context, category painless.ForeignKey[Category]) (painless.ForeignKey[Category], error) {
+func (validatingSerializer) ValidateCategory(r *Request, category painless.ForeignKey[Category]) painless.ForeignKey[Category] {
 	if category.ID == 0 {
-		return category, ValidationError("Pick one.")
+		Raise(ValidationError("Pick one."))
 	}
-	return category, nil
+	return category
 }
 
-func (*validatingSerializer) Validate(c *Context, p *Product) error {
-	return (&hookSerializer{}).Validate(c, p)
+func (*validatingSerializer) Validate(r *Request, p *Product) {
+	(&hookSerializer{}).Validate(r, p)
 }
 
 // hookFixture registers viewset at products on a fresh database, with
@@ -198,7 +195,7 @@ func TestPerformCreateOverride(t *testing.T) {
 		t.Errorf("stored slug %q, %v; want made-by-hook", slug, err)
 	}
 	if !<-inTx {
-		t.Error("c.DB in PerformCreate is not the request's transaction")
+		t.Error("r.DB in PerformCreate is not the request's transaction")
 	}
 }
 

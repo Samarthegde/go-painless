@@ -65,8 +65,9 @@ var viewSetType = reflect.TypeFor[viewSet]()
 
 // Register serves viewset, a pointer to a type embedding ModelViewSet or
 // ReadOnlyModelViewSet, or a Resource, at prefix, such as products.
-// Options override the viewset's Meta. Mistakes in the viewset or its
-// configuration are reported, all together, by Handler.
+// Options, such as Allow, override the viewset's class attributes. Mistakes
+// in the viewset or its configuration are reported, all together, by
+// Handler.
 func (r *Router) Register(prefix string, viewset any, options ...Option) {
 	obj := fmt.Sprintf("Register(%q)", prefix)
 	report := func(format string, args ...any) {
@@ -107,17 +108,30 @@ func (r *Router) Register(prefix string, viewset any, options ...Option) {
 // error listing every configuration problem found by Register and here,
 // like Django's startup checks.
 func (r *Router) Handler() (http.Handler, error) {
+	h, problems := r.build()
+	if len(problems) > 0 {
+		return nil, problemsError(problems)
+	}
+	return h, nil
+}
+
+// missingDB is the problem of a Router without Settings.DB.
+var missingDB = problem{"Settings", "DB is required, such as the pool from painless.Connect"}
+
+// build returns the handler serving the registered viewsets, or every
+// configuration problem found by Register and here.
+func (r *Router) build() (*handler, []problem) {
 	problems := append([]problem(nil), r.problems...)
 	s := r.settings
 	if s.DB == nil {
-		problems = append(problems, problem{"Settings", "DB is required, such as the pool from painless.Connect"})
+		problems = append(problems, missingDB)
 	}
 	if !apiPrefixPattern.MatchString(s.Prefix) {
 		problems = append(problems, problem{"Settings", fmt.Sprintf(
 			"Prefix %q must be a path such as /api, of letters, digits, _, ., ~ and -", s.Prefix)})
 	}
 	if len(problems) > 0 {
-		return nil, problemsError(problems)
+		return nil, problems
 	}
 	log := s.Logger
 	if log == nil {
@@ -142,12 +156,12 @@ func (r *Router) Handler() (http.Handler, error) {
 			h.serveDetail(w, req, rt.ep)
 		})
 		for _, a := range rt.ep.extraActions() {
-			route := rt.prefix + "/" + a.Name
-			if a.Detail {
-				route = rt.prefix + "/{lookup}/" + a.Name
+			route := rt.prefix + "/" + a.name
+			if a.detail {
+				route = rt.prefix + "/{lookup}/" + a.name
 			}
 			h.mux.HandleFunc(h.path(route, h.slash), func(w http.ResponseWriter, req *http.Request) {
-				h.serveAction(w, req, a)
+				h.serveAction(w, req, rt.ep, a)
 			})
 		}
 	}
@@ -182,14 +196,20 @@ func (h *handler) path(route, slash string) string {
 type method struct {
 	name   string // GET, POST, ...
 	action string
-	run    func(c *Context) (any, error)
-	status int
+	run    func(r *Request) Response
+	status int  // the status when the Response has none
+	extra  bool // an extra action, which a read-only viewset still serves
+}
+
+// data makes a built-in action's result a Response.
+func data(action func(r *Request) any) func(r *Request) Response {
+	return func(r *Request) Response { return Response{Data: action(r)} }
 }
 
 func (h *handler) serveList(w http.ResponseWriter, req *http.Request, ep endpoint) {
 	h.dispatch(w, req, ep, "", []method{
-		{"GET", "list", ep.list, http.StatusOK},
-		{"POST", "create", ep.create, http.StatusCreated},
+		{name: "GET", action: "list", run: data(ep.list), status: http.StatusOK},
+		{name: "POST", action: "create", run: data(ep.create), status: http.StatusCreated},
 	})
 }
 
@@ -201,35 +221,38 @@ func (h *handler) serveDetail(w http.ResponseWriter, req *http.Request, ep endpo
 		return
 	}
 	h.dispatch(w, req, ep, lookup, []method{
-		{"GET", "retrieve", ep.retrieve, http.StatusOK},
-		{"PUT", "update", ep.update, http.StatusOK},
-		{"PATCH", "partial_update", ep.partialUpdate, http.StatusOK},
-		{"DELETE", "destroy", ep.destroy, http.StatusNoContent},
+		{name: "GET", action: "retrieve", run: data(ep.retrieve), status: http.StatusOK},
+		{name: "PUT", action: "update", run: data(ep.update), status: http.StatusOK},
+		{name: "PATCH", action: "partial_update", run: data(ep.partialUpdate), status: http.StatusOK},
+		{name: "DELETE", action: "destroy", run: data(ep.destroy), status: http.StatusNoContent},
 	})
 }
 
-// serveAction serves an extra action. Its handler's result is rendered
-// like DRF's Response: a Response chooses the status and headers, and
-// anything else is sent with 200.
-func (h *handler) serveAction(w http.ResponseWriter, req *http.Request, a Action) {
+// serveAction serves an extra action, whose handler's Response is sent like
+// DRF's: with 200 unless it sets another status.
+func (h *handler) serveAction(w http.ResponseWriter, req *http.Request, ep endpoint, a extraAction) {
 	lookup := ""
-	if a.Detail {
+	if a.detail {
 		lookup = req.PathValue("lookup")
 		if strings.Contains(lookup, ".") {
 			writeError(w, h.log, NotFound())
 			return
 		}
 	}
-	methods := make([]method, len(a.Methods))
-	for i, m := range a.Methods {
-		methods[i] = method{name: m, action: a.Name, run: a.Handler, status: http.StatusOK}
+	run := func(r *Request) Response {
+		Check(r.dataErr) // an action may read Data, so a body that isn't JSON is refused first
+		return a.handler(r)
 	}
-	h.dispatch(w, req, nil, lookup, methods)
+	methods := make([]method, len(a.methods))
+	for i, m := range a.methods {
+		methods[i] = method{name: m, action: a.name, run: run, status: http.StatusOK, extra: true}
+	}
+	h.dispatch(w, req, ep, lookup, methods)
 }
 
 // dispatch runs the action for the request's method, answering HEAD as GET
-// without a body, and other methods with 405. ep, when not nil, says which
-// built-in actions the viewset serves.
+// without a body, and other methods with 405. The URL's lookup value, when
+// not "", goes in the Request's Kwargs.
 func (h *handler) dispatch(w http.ResponseWriter, req *http.Request, ep endpoint, lookup string, methods []method) {
 	name := req.Method
 	if name == http.MethodHead {
@@ -237,7 +260,7 @@ func (h *handler) dispatch(w http.ResponseWriter, req *http.Request, ep endpoint
 	}
 	var allowed []string
 	for _, m := range methods {
-		if ep != nil && !ep.allows(m.action) {
+		if !ep.allows(m.name, m.action, m.extra) {
 			continue
 		}
 		allowed = append(allowed, m.name)
@@ -247,18 +270,22 @@ func (h *handler) dispatch(w http.ResponseWriter, req *http.Request, ep endpoint
 		if m.name != name {
 			continue
 		}
-		c := &Context{Request: req, DB: h.settings.DB, Action: m.action, Lookup: lookup}
-		h.run(w, c, m)
+		kwargs := map[string]string{}
+		if lookup != "" {
+			kwargs[ep.lookupField()] = lookup
+		}
+		h.run(w, newRequest(req, h.settings.DB, m.action, kwargs), ep, m)
 		return
 	}
 	h.methodNotAllowed(w, req, allowed)
 }
 
-// run runs an action and writes its response: its data with the action's
-// status, or a Response's status, headers and data; no body for 204 or nil
-// data; or the response for its error. A panic is
-// logged and answered with a 500, after Atomic rolled back any write.
-func (h *handler) run(w http.ResponseWriter, c *Context, m method) {
+// run runs an action and writes its Response: its data with its status, or
+// the action's, and its headers; no body for 204 or nil data. An error
+// raised while serving is answered as ep and writeError say, and any other
+// panic with a 500, after Atomic rolled back any write; the stack of a
+// server error is logged.
+func (h *handler) run(w http.ResponseWriter, r *Request, ep endpoint, m method) {
 	defer func() {
 		p := recover()
 		if p == nil {
@@ -267,43 +294,31 @@ func (h *handler) run(w http.ResponseWriter, c *Context, m method) {
 		if p == http.ErrAbortHandler {
 			panic(p)
 		}
-		h.log.Error("painless: request panicked", "action", c.Action, "panic", p, "stack", string(debug.Stack()))
+		if rp, ok := p.(raised); ok {
+			err := ep.answer(rp.err)
+			log := h.log
+			if _, _, ok := clientResponse(err); !ok {
+				log = log.With("action", r.Action, "stack", string(debug.Stack()))
+			}
+			writeError(w, log, err)
+			return
+		}
+		h.log.Error("painless: request panicked", "action", r.Action, "panic", p, "stack", string(debug.Stack()))
 		writeJSON(w, h.log, http.StatusInternalServerError, detailBody{Detail: serverErrorDetail})
 	}()
-	data, err := m.run(c)
-	if err != nil {
-		writeError(w, h.log, clientError(err))
-		return
+	resp := m.run(r)
+	for name, values := range resp.Headers {
+		w.Header()[name] = values
 	}
-	status := m.status
-	if r, ok := asResponse(data); ok {
-		for name, values := range r.Headers {
-			w.Header()[name] = values
-		}
-		data = r.Data
-		if r.Status != 0 {
-			status = r.Status
-		}
+	status := resp.Status
+	if status == 0 {
+		status = m.status
 	}
-	if status == http.StatusNoContent || data == nil {
+	if status == http.StatusNoContent || resp.Data == nil {
 		w.WriteHeader(status)
 		return
 	}
-	writeJSON(w, h.log, status, data)
-}
-
-// asResponse returns the Response an action returned, as a value or a
-// pointer.
-func asResponse(data any) (Response, bool) {
-	switch r := data.(type) {
-	case Response:
-		return r, true
-	case *Response:
-		if r != nil {
-			return *r, true
-		}
-	}
-	return Response{}, false
+	writeJSON(w, h.log, status, resp.Data)
 }
 
 // methodNotAllowed answers like DRF: 405 {"detail": "Method \"PATCH\" not

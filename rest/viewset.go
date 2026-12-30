@@ -6,102 +6,82 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 
 	painless "github.com/Samarthegde/go-painless"
 	"github.com/Samarthegde/go-painless/schema"
 )
 
-// Meta configures a viewset, like the class attributes of a DRF viewset.
-// Return it from the viewset's Meta method.
-type Meta struct {
-	// Serializer turns objects into JSON and back: a type embedding
-	// ModelSerializer for the viewset's model, such as &ProductSerializer{}.
-	// Without one, every field of the model is serialized.
-	Serializer any
-	// LookupField is the field the detail URL's value is matched against,
-	// like DRF's lookup_field: an integer, string or foreign key field.
-	// Without one it is id.
-	LookupField string
-	// FilterFields are the fields FieldFilter matches exactly, like
-	// django-filter's filterset_fields.
-	FilterFields []string
-	// SearchFields are the string fields SearchFilter searches, like DRF's
-	// search_fields.
-	SearchFields []string
-	// OrderingFields are the fields OrderingFilter may order by, like DRF's
-	// ordering_fields. Without them, any field the serializer outputs.
-	OrderingFields []string
-	// Actions are extra routes, like methods decorated with DRF's @action.
-	Actions []Action
-}
-
-// Action is an extra route on a viewset, like a method decorated with
-// DRF's @action:
-//
-//	rest.Action{Name: "publish", Detail: true, Methods: []string{"POST"}, Handler: v.Publish}
-//
-// serves POST /api/products/{id}/publish/. The handler's result is rendered
-// with 200, or as a Response chooses; its errors are answered as a hook's.
-// Unlike create and update, an action runs outside a transaction: wrap its
-// writes in painless.Atomic.
-type Action struct {
-	// Name is the URL segment and the Context's Action, such as publish.
-	Name string
-	// Detail puts the action on the detail URL, /products/{id}/publish/,
-	// where GetObject finds the object; otherwise it is on the list URL,
-	// /products/publish/.
-	Detail bool
-	// Methods are the HTTP methods it answers; GET when empty.
-	Methods []string
-	// Handler serves the action.
-	Handler func(c *Context) (any, error)
-}
-
-// ModelViewSet serves model T at a router prefix with DRF's list, create,
-// retrieve, update, partial_update and destroy actions. Embed it in a
-// struct, configure it with a Meta method, and pass a pointer to
-// Router.Register:
+// Action declares an extra route on a viewset, like a method decorated with
+// DRF's @action. It is a blank field of the viewset, with the decorator's
+// arguments as tags:
 //
 //	type ProductViewSet struct {
 //	    rest.ModelViewSet[catalog.Product]
+//	    _ rest.Action `action:"Publish" detail:"true" methods:"post"` // @action(detail=True, methods=["post"])
 //	}
 //
-//	func (v *ProductViewSet) Meta() rest.Meta {
-//	    return rest.Meta{Serializer: &ProductSerializer{}}
+//	func (v *ProductViewSet) Publish(r *rest.Request) rest.Response
+//
+// serves POST /api/products/{id}/publish/. action names the method; the URL
+// segment and the Request's Action are its snake_case name, such as
+// mark_sold for MarkSold. detail puts the route on the detail URL, where
+// GetObject finds the object; it is false by default, for the list URL,
+// /api/products/publish/. methods are the HTTP methods it answers, get when
+// absent. The method's Response is sent with 200 unless it sets another
+// Status, and errors it raises are answered as a hook's. Unlike create and
+// update, an action runs outside a transaction: wrap its writes in
+// painless.Atomic.
+type Action struct{}
+
+// QuerySet is what GetQueryset returns: a go-painless QuerySet of T, such as
+// painless.Objects[T](r.DB).Filter("in_stock", true).
+type QuerySet[T any] = *painless.QuerySet[T]
+
+// ModelViewSet serves model T at a router prefix with DRF's list, create,
+// retrieve, update, partial_update and destroy actions. Embed it in a
+// struct, and pass a pointer to Router.Register:
+//
+//	type ProductViewSet struct {
+//	    rest.ModelViewSet[catalog.Product] `lookup_field:"slug" http_method_names:"get,post"`
+//	    SerializerClass ProductSerializer // serializer_class = ProductSerializer
 //	}
+//
+// The tag holds DRF's class attributes: lookup_field (id by default), the
+// field detail URLs look up, an integer, string or foreign key field;
+// http_method_names, the methods served, every one by default; and the
+// filter options filterset_fields, search_fields, ordering_fields and
+// ordering. SerializerClass is serializer_class: a type embedding
+// ModelSerializer for the viewset's model, or one implementing Serializer.
+// Without it, every field of the model is serialized. Action fields declare
+// extra actions.
 //
 // Methods defined on the outer struct override ModelViewSet's, as methods
 // do in a DRF subclass: GetObject calls the outer GetQueryset, and
-// v.ModelViewSet.GetQueryset(c) is super().get_queryset(). The hooks are
-// Meta, GetQueryset, GetSerializer, GetObject, PerformCreate, PerformUpdate
-// and PerformDestroy; Register reports a method with a hook's name but
-// another signature, or a name that looks like a misspelled hook. One viewset
+// v.ModelViewSet.GetQueryset(r) is super().get_queryset(). The hooks are
+// GetQueryset, GetSerializer, GetObject, PerformCreate, PerformUpdate and
+// PerformDestroy. Handler reports a method with a hook's name but another
+// signature, a name that looks like a misspelled hook, and mistakes in the
+// tags. Hooks stop a request by raising an error with Raise. One viewset
 // value serves every request at once, so it must not keep per-request
-// state; that lives in the Context.
+// state; that lives in the Request.
 type ModelViewSet[T any] struct {
 	res     *resource[T] // set by Router.Register
 	options []Option     // from Resource
 }
 
-// Meta returns the default configuration: every field serialized, looked
-// up by id. A viewset overrides it by defining its own Meta method.
-func (*ModelViewSet[T]) Meta() Meta { return Meta{} }
-
 // GetQueryset returns the rows the viewset serves, like DRF's
 // get_queryset: every row of T. Override it to narrow them, such as to the
 // signed-in user's; lists and GetObject both use it.
-func (*ModelViewSet[T]) GetQueryset(c *Context) *painless.QuerySet[T] {
-	return painless.Objects[T](c.DB)
+func (*ModelViewSet[T]) GetQueryset(r *Request) QuerySet[T] {
+	return painless.Objects[T](r.DB)
 }
 
 // GetSerializer returns the serializer for the request, like DRF's
-// get_serializer: Meta's Serializer, or one of every field. Override it to
-// serialize some actions differently, such as by c.Action.
-func (v *ModelViewSet[T]) GetSerializer(c *Context) any {
+// get_serializer: the SerializerClass field's, or one of every field.
+// Override it to serialize some actions differently, such as by r.Action.
+func (v *ModelViewSet[T]) GetSerializer(r *Request) any {
 	if v.res == nil {
 		return &ModelSerializer[T]{}
 	}
@@ -109,48 +89,50 @@ func (v *ModelViewSet[T]) GetSerializer(c *Context) any {
 }
 
 // GetObject returns the object a detail URL names, like DRF's get_object:
-// the row of GetQueryset whose LookupField equals the URL's lookup value. It
-// returns a 404 error when there is none: {"detail": "Not found."} when
-// the value can't be one of the field's values, such as "abc" for an id,
-// and {"detail": "No Product matches the given query."} otherwise.
-func (v *ModelViewSet[T]) GetObject(c *Context) (*T, error) {
-	r := v.res
-	if r == nil {
-		return nil, fmt.Errorf("painless: the %s viewset is not registered with a Router", reflect.TypeFor[T]().Name())
+// the row of GetQueryset whose lookup field equals the URL's lookup value. It
+// raises a 404 when there is none: {"detail": "Not found."} when the value
+// can't be one of the field's values, such as "abc" for an id, and
+// {"detail": "No Product matches the given query."} otherwise.
+func (v *ModelViewSet[T]) GetObject(r *Request) *T {
+	res := v.res
+	if res == nil {
+		Raise(fmt.Errorf("painless: the %s viewset is not registered with a Router", reflect.TypeFor[T]().Name()))
 	}
-	value, ok := lookupValue(r.lookup, c.Lookup)
+	given, ok := r.Kwargs[res.lookup.Name]
 	if !ok {
-		return nil, NotFound()
+		Raise(fmt.Errorf("painless: %s.GetObject needs the URL's %s; call it from a detail route", res.name, res.lookup.Name))
 	}
-	obj, err := r.hooks.GetQueryset(c).Get(c.Request.Context(), r.lookup.Name, value)
+	value, ok := lookupValue(res.lookup, given)
+	if !ok {
+		Raise(NotFound())
+	}
+	obj, err := res.hooks.GetQueryset(r).Get(r.Context(), res.lookup.Name, value)
 	if errors.Is(err, painless.ErrDoesNotExist) {
-		return nil, APIError{Status: 404, Detail: fmt.Sprintf("No %s matches the given query.", r.info.Name)}
+		Raise(APIError{Status: http.StatusNotFound, Detail: fmt.Sprintf("No %s matches the given query.", res.info.Name)})
 	}
-	if err != nil {
-		return nil, err
-	}
-	return &obj, nil
+	Check(err)
+	return &obj
 }
 
 // PerformCreate saves a new object, like DRF's perform_create: obj holds
 // the validated input over the model's defaults. It saves obj and links the
 // many-to-many ids sent, in the request's transaction. Override it to set
-// fields first, then call v.ModelViewSet.PerformCreate(c, obj).
-func (*ModelViewSet[T]) PerformCreate(c *Context, obj *T) error {
-	return saveWithLinks(c, obj)
+// fields first, then call v.ModelViewSet.PerformCreate(r, obj).
+func (*ModelViewSet[T]) PerformCreate(r *Request, obj *T) {
+	saveWithLinks(r, obj)
 }
 
 // PerformUpdate saves an updated object, like DRF's perform_update: obj is
 // GetObject's object with the validated input applied. It saves every field
 // and links the many-to-many ids sent.
-func (*ModelViewSet[T]) PerformUpdate(c *Context, obj *T) error {
-	return saveWithLinks(c, obj)
+func (*ModelViewSet[T]) PerformUpdate(r *Request, obj *T) {
+	saveWithLinks(r, obj)
 }
 
 // PerformDestroy deletes the object, like DRF's perform_destroy. Rows that
 // a protect foreign key still points to make it fail, answered with 409.
-func (*ModelViewSet[T]) PerformDestroy(c *Context, obj *T) error {
-	return painless.Delete(c.Request.Context(), c.DB, obj)
+func (*ModelViewSet[T]) PerformDestroy(r *Request, obj *T) {
+	Delete(r, obj)
 }
 
 // manyToManySetter is implemented by painless.ManyToMany[T].
@@ -159,19 +141,13 @@ type manyToManySetter interface {
 }
 
 // saveWithLinks saves obj and sets the many-to-many links the request sent.
-func saveWithLinks[T any](c *Context, obj *T) error {
-	ctx := c.Request.Context()
-	if err := painless.Save(ctx, c.DB, obj); err != nil {
-		return err
-	}
+func saveWithLinks[T any](r *Request, obj *T) {
+	Save(r, obj)
 	v := reflect.ValueOf(obj).Elem()
-	for _, fv := range c.manyToMany {
+	for _, fv := range r.manyToMany {
 		m2m := v.FieldByIndex(fv.field.Index).Addr().Interface().(manyToManySetter)
-		if err := m2m.Set(ctx, c.DB, fv.value.([]int64)...); err != nil {
-			return err
-		}
+		Check(m2m.Set(r.Context(), r.DB, fv.value.([]int64)...))
 	}
-	return nil
 }
 
 // ReadOnlyModelViewSet serves model T with only the list and retrieve
@@ -189,13 +165,12 @@ type readOnlyViewSet interface{ readOnly() }
 // viewHooks are the viewset methods the actions call. Called on the outer
 // viewset, they run its overrides.
 type viewHooks[T any] interface {
-	Meta() Meta
-	GetQueryset(c *Context) *painless.QuerySet[T]
-	GetSerializer(c *Context) any
-	GetObject(c *Context) (*T, error)
-	PerformCreate(c *Context, obj *T) error
-	PerformUpdate(c *Context, obj *T) error
-	PerformDestroy(c *Context, obj *T) error
+	GetQueryset(r *Request) QuerySet[T]
+	GetSerializer(r *Request) any
+	GetObject(r *Request) *T
+	PerformCreate(r *Request, obj *T)
+	PerformUpdate(r *Request, obj *T)
+	PerformDestroy(r *Request, obj *T)
 }
 
 // viewSet is implemented by a pointer to ModelViewSet[T] and to every type
@@ -205,18 +180,24 @@ type viewSet interface {
 }
 
 // endpoint is what the router needs from a registered viewset, whatever its
-// model.
+// model. Its actions raise their errors.
 type endpoint interface {
-	// allows reports whether the viewset serves a built-in action.
-	allows(action string) bool
+	// allows reports whether the viewset serves an HTTP method for an
+	// action, extra or built-in.
+	allows(method, action string, extra bool) bool
 	// extraActions returns the viewset's extra actions.
-	extraActions() []Action
-	list(c *Context) (any, error)
-	retrieve(c *Context) (any, error)
-	create(c *Context) (any, error)
-	update(c *Context) (any, error)
-	partialUpdate(c *Context) (any, error)
-	destroy(c *Context) (any, error)
+	extraActions() []extraAction
+	// lookupField returns the name of the field detail URLs look up.
+	lookupField() string
+	// answer returns the error to answer for err, raised while serving the
+	// viewset.
+	answer(err error) error
+	list(r *Request) any
+	retrieve(r *Request) any
+	create(r *Request) any
+	update(r *Request) any
+	partialUpdate(r *Request) any
+	destroy(r *Request) any
 }
 
 // resource is a registered viewset of model T: its hooks and its
@@ -225,130 +206,106 @@ type resource[T any] struct {
 	name       string // the viewset's type name, for messages
 	hooks      viewHooks[T]
 	info       *painless.ModelInfo
-	meta       Meta // Meta with the options applied
-	serializer any  // Meta's Serializer, or one of every field
+	opts       viewOptions // from the tag, with Allow applied
+	actions    []extraAction
+	serializer any // SerializerClass, or one of every field
 	lookup     *painless.Field
 	readOnly   bool
-	allowed    map[string]bool // the built-in actions Allow permits; nil for every one
 }
 
 // bind ties the embedded ModelViewSet to outer, the user's viewset, and
-// works out its configuration: Meta, then the viewset's options from
-// Resource, then options, the ones given to Register at prefix.
+// works out its configuration: the tag, SerializerClass and Action fields
+// of outer, then the options from Resource, then options, the ones given to
+// Register at prefix.
 func (v *ModelViewSet[T]) bind(outer any, prefix string, options []Option) (endpoint, []problem) {
-	name := typeName(reflect.TypeOf(outer))
+	t := reflect.TypeOf(outer)
+	name := typeName(t)
 	if v.res != nil {
 		return nil, []problem{{name, fmt.Sprintf(
 			"this viewset value is already registered; give each prefix its own value, such as &%s{}", name)}}
-	}
-	if problems := checkMethods(name, reflect.TypeOf(outer), viewSetHooks[T](), nil); len(problems) > 0 {
-		return nil, problems
-	}
-	hooks, ok := outer.(viewHooks[T])
-	if !ok {
-		return nil, []problem{{name, "one of its hook methods doesn't have ModelViewSet's signature"}}
 	}
 	info, err := painless.Info[T]()
 	if err != nil {
 		return nil, []problem{{name, err.Error()}}
 	}
+	// Every problem is collected, so Handler reports them all at once.
+	problems := checkMethods(name, t, viewSetHooks[T](), nil)
+	hooks, ok := outer.(viewHooks[T])
+	if !ok && len(problems) == 0 {
+		problems = append(problems, problem{name, "one of its hook methods doesn't have ModelViewSet's signature"})
+	}
 	_, readOnly := outer.(readOnlyViewSet)
-	r := &resource[T]{name: name, hooks: hooks, info: info, readOnly: readOnly, meta: hooks.Meta()}
-	metaObj, optionObj := name+".Meta", fmt.Sprintf("Register(%q)", prefix)
-	if v.options != nil {
-		metaObj = optionObj // a Resource has no Meta of its own
+	res := &resource[T]{name: name, hooks: hooks, info: info, readOnly: readOnly}
+	var ps []problem
+	res.opts, ps = viewSetOptions(name, t, info)
+	problems = append(problems, ps...)
+	allowed, ps := applyOptions(fmt.Sprintf("Register(%q)", prefix), append(slices.Clone(v.options), options...))
+	problems = append(problems, ps...)
+	if allowed != nil {
+		res.opts.methods = allowed
 	}
-	allOptions := append(slices.Clone(v.options), options...)
-	allowed, problems := applyOptions(optionObj, &r.meta, allOptions)
-	r.allowed = allowed
-	report := func(format string, args ...any) {
-		problems = append(problems, problem{metaObj, fmt.Sprintf(format, args...)})
-	}
-
-	r.serializer = r.meta.Serializer
-	if r.serializer == nil {
-		r.serializer = &ModelSerializer[T]{}
-	}
-	switch s := r.serializer.(type) {
-	case modelSerializer:
-		plan, ps := planFor(s)
-		problems = append(problems, ps...)
-		if plan != nil && plan.info != info {
-			report("Serializer %s serializes %s, not %s", plan.name, plan.info.Label(), info.Label())
-		}
-	case Serializer[T]:
-	default:
-		report("Serializer %T is not a serializer; embed rest.ModelSerializer[%s] in it, or implement rest.Serializer[%s]",
-			s, info.Name, info.Name)
-	}
-
-	lookup := r.meta.LookupField
-	if lookup == "" {
-		lookup = "id"
-	}
-	switch f := info.Field(lookup); {
+	var serializerProblems []problem
+	res.serializer, serializerProblems = serializerClass[T](name, outer, info)
+	problems = append(problems, serializerProblems...)
+	switch f := info.Field(res.opts.lookupField); {
 	case f == nil:
-		report("LookupField %q is not a field of %s", lookup, info.Label())
+		problems = append(problems, problem{name, fmt.Sprintf(
+			"lookup_field %q is not a field of %s", res.opts.lookupField, info.Label())})
 	case lookupKind(f) == "":
-		report("LookupField %q is a %s field; use an integer, string or foreign key field", lookup, f.Type)
+		problems = append(problems, problem{name, fmt.Sprintf(
+			"lookup_field %q is a %s field; use an integer, string or foreign key field", res.opts.lookupField, f.Type)})
 	default:
-		r.lookup = f
+		res.lookup = f
 	}
-	problems = append(problems, checkFieldLists(metaObj, optionObj, r.meta, allOptions, info)...)
 	var actionProblems []problem
-	r.meta.Actions, actionProblems = checkActions(metaObj, r.meta.Actions)
+	res.actions, actionProblems = viewSetActions(name, outer)
 	problems = append(problems, actionProblems...)
 	if len(problems) > 0 {
 		return nil, problems
 	}
-	v.res = r
-	return r, nil
+	v.res = res
+	return res, nil
+}
+
+// serializerClass returns the serializer in the SerializerClass field of
+// the viewset outer, named name, or one of every field of T when it has
+// none.
+func serializerClass[T any](name string, outer any, info *painless.ModelInfo) (any, []problem) {
+	vs := reflect.ValueOf(outer).Elem()
+	f, ok := vs.Type().FieldByName("SerializerClass")
+	if !ok {
+		return &ModelSerializer[T]{}, nil
+	}
+	obj := name + ".SerializerClass"
+	if f.Type.Kind() == reflect.Pointer {
+		return nil, []problem{{obj, fmt.Sprintf("is a pointer, *%s; declare the serializer type itself, such as SerializerClass %s",
+			typeName(f.Type), typeName(f.Type))}}
+	}
+	fv, err := vs.FieldByIndexErr(f.Index)
+	if err != nil {
+		return nil, []problem{{obj, err.Error()}}
+	}
+	switch s := fv.Addr().Interface().(type) {
+	case modelSerializer:
+		plan, problems := planFor(s)
+		if len(problems) > 0 {
+			return nil, problems
+		}
+		if plan.info != info {
+			return nil, []problem{{obj, fmt.Sprintf("%s serializes %s, not %s", plan.name, plan.info.Label(), info.Label())}}
+		}
+		return s, nil
+	case Serializer[T]:
+		return s, nil
+	default:
+		return nil, []problem{{obj, fmt.Sprintf("%s is not a serializer; embed rest.ModelSerializer[%s] in it, or implement rest.Serializer[%s]",
+			typeName(f.Type), info.Name, info.Name)}}
+	}
 }
 
 // builtInActions are the names DRF's ModelViewSet routes itself, which an
 // extra action can't take.
 var builtInActions = []string{"list", "create", "retrieve", "update", "partial_update", "destroy"}
-
-// actionNamePattern is what an action's name may be: one URL segment.
-var actionNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-
-// checkActions reports mistakes in a viewset's extra actions. It returns a
-// copy of them with each one's methods in upper case, GET when none are
-// given.
-func checkActions(obj string, given []Action) ([]Action, []problem) {
-	actions := slices.Clone(given)
-	var problems []problem
-	report := func(a Action, format string, args ...any) {
-		problems = append(problems, problem{fmt.Sprintf("%s: action %q", obj, a.Name), fmt.Sprintf(format, args...)})
-	}
-	seen := map[string]bool{}
-	for i, a := range actions {
-		switch {
-		case !actionNamePattern.MatchString(a.Name):
-			report(a, "the name must be letters, digits, _ and -, as one URL segment")
-		case slices.Contains(builtInActions, a.Name):
-			report(a, "the name is ModelViewSet's own %s action", a.Name)
-		case seen[a.Name]:
-			report(a, "another action has the same name")
-		}
-		seen[a.Name] = true
-		if a.Handler == nil {
-			report(a, "Handler is nil")
-		}
-		actions[i].Methods = slices.Clone(a.Methods)
-		if len(a.Methods) == 0 {
-			actions[i].Methods = []string{http.MethodGet}
-		}
-		for j, m := range actions[i].Methods {
-			upper := strings.ToUpper(m)
-			if _, ok := methodActions[upper]; !ok {
-				report(a, "method %q is not one of GET, POST, PUT, PATCH, DELETE", m)
-			}
-			actions[i].Methods[j] = upper
-		}
-	}
-	return actions, problems
-}
 
 // lookupKind says how a lookup value is read for field f: "int", "string",
 // or "" when f can't be a LookupField.
@@ -384,100 +341,90 @@ func lookupValue(f *painless.Field, s string) (any, bool) {
 	return n, true
 }
 
-func (r *resource[T]) allows(action string) bool {
-	if r.allowed != nil && !r.allowed[action] {
+func (res *resource[T]) allows(method, action string, extra bool) bool {
+	if res.opts.methods != nil && !res.opts.methods[method] {
 		return false
 	}
-	switch action {
-	case "list", "retrieve":
-		return true
-	default:
-		return !r.readOnly
-	}
+	return extra || action == "list" || action == "retrieve" || !res.readOnly
 }
 
-func (r *resource[T]) extraActions() []Action { return r.meta.Actions }
+func (res *resource[T]) extraActions() []extraAction { return res.actions }
+
+func (res *resource[T]) lookupField() string { return res.lookup.Name }
+
+// answer turns the errors of ORM calls that are the client's doing into the
+// API's errors: a unique violation on the model's table into the 400 the
+// checks before saving give, and a delete refused by a protect foreign key
+// into 409.
+func (res *resource[T]) answer(err error) error {
+	return clientError(res.uniqueError(err))
+}
 
 // list serves GET on the list URL: every row of GetQueryset, in its order,
 // or by primary key when it has none, so pages are stable.
-func (r *resource[T]) list(c *Context) (any, error) {
-	s, err := r.serializerFor(c)
-	if err != nil {
-		return nil, err
-	}
-	qs := r.hooks.GetQueryset(c)
+func (res *resource[T]) list(r *Request) any {
+	s := res.serializerFor(r)
+	qs := res.hooks.GetQueryset(r)
 	if !qs.Ordered() {
 		qs = qs.OrderBy("id")
 	}
-	objs, err := qs.PrefetchRelated(s.prefetch()...).All(c.Request.Context())
-	if err != nil {
-		return nil, err
-	}
+	objs := Must(qs.PrefetchRelated(s.prefetch()...).All(r.Context()))
 	out := make([]any, len(objs))
 	for i := range objs {
-		if out[i], err = s.represent(c, &objs[i]); err != nil {
-			return nil, err
-		}
+		out[i] = s.represent(r, &objs[i])
 	}
-	return out, nil
+	return out
 }
 
 // retrieve serves GET on the detail URL.
-func (r *resource[T]) retrieve(c *Context) (any, error) {
-	obj, err := r.hooks.GetObject(c)
-	if err != nil {
-		return nil, err
-	}
-	s, err := r.serializerFor(c)
-	if err != nil {
-		return nil, err
-	}
-	return s.represent(c, obj)
+func (res *resource[T]) retrieve(r *Request) any {
+	obj := res.hooks.GetObject(r)
+	return res.serializerFor(r).represent(r, obj)
 }
 
 // objectSerializer is the serializer of one request: a ModelSerializer's
-// plan, or a hand-written Serializer.
+// plan, or a hand-written Serializer. Its methods raise their errors.
 type objectSerializer[T any] interface {
 	// prefetch returns the many-to-many fields a list should prefetch.
 	prefetch() []string
-	represent(c *Context, obj *T) (any, error)
-	// write validates input and applies it to obj, whose id is 0 for a new
-	// object.
-	write(c *Context, input map[string]any, obj *T, partial bool) error
+	represent(r *Request, obj *T) any
+	// write validates input, the request's JSON object, and applies it to
+	// obj, whose id is 0 for a new object.
+	write(r *Request, input map[string]any, obj *T, partial bool)
 }
 
 // serializerFor returns the serializer GetSerializer gives for the request.
 // One that can't serialize T is a mistake in the program, so a 500.
-func (r *resource[T]) serializerFor(c *Context) (objectSerializer[T], error) {
-	s := r.hooks.GetSerializer(c)
-	switch s := s.(type) {
+func (res *resource[T]) serializerFor(r *Request) objectSerializer[T] {
+	switch s := res.hooks.GetSerializer(r).(type) {
 	case modelSerializer:
 		plan, problems := planFor(s)
 		if len(problems) > 0 {
-			return nil, fmt.Errorf("painless: %s.GetSerializer returned a misconfigured serializer: %w", r.name, problemsError(problems))
+			Raise(fmt.Errorf("painless: %s.GetSerializer returned a misconfigured serializer: %w", res.name, problemsError(problems)))
 		}
-		if plan.info != r.info {
-			return nil, fmt.Errorf("painless: %s.GetSerializer returned %s, which serializes %s, not %s",
-				r.name, plan.name, plan.info.Label(), r.info.Label())
+		if plan.info != res.info {
+			Raise(fmt.Errorf("painless: %s.GetSerializer returned %s, which serializes %s, not %s",
+				res.name, plan.name, plan.info.Label(), res.info.Label()))
 		}
-		return &modelWriter[T]{r: r, plan: plan, value: reflect.ValueOf(s)}, nil
+		return &modelWriter[T]{res: res, plan: plan, value: reflect.ValueOf(s)}
 	case Serializer[T]:
-		return customWriter[T]{s}, nil
+		return customWriter[T]{s}
 	default:
-		return nil, fmt.Errorf("painless: %s.GetSerializer returned %T, which is not a serializer", r.name, s)
+		Raise(fmt.Errorf("painless: %s.GetSerializer returned %T, which is not a serializer", res.name, s))
+		return nil
 	}
 }
 
 // modelWriter serializes with a ModelSerializer.
 type modelWriter[T any] struct {
-	r     *resource[T]
+	res   *resource[T]
 	plan  *serializerPlan
 	value reflect.Value // the serializer, whose hooks are called
 }
 
 func (m *modelWriter[T]) prefetch() []string { return m.plan.manyToManyOutput() }
 
-func (m *modelWriter[T]) represent(c *Context, obj *T) (any, error) { return m.plan.represent(c, obj) }
+func (m *modelWriter[T]) represent(r *Request, obj *T) any { return Must(m.plan.represent(r, obj)) }
 
 // customWriter serializes with a hand-written Serializer.
 type customWriter[T any] struct {
@@ -486,144 +433,99 @@ type customWriter[T any] struct {
 
 func (customWriter[T]) prefetch() []string { return nil }
 
-func (w customWriter[T]) represent(c *Context, obj *T) (any, error) {
-	return w.s.ToRepresentation(c, obj)
+func (w customWriter[T]) represent(r *Request, obj *T) any {
+	return w.s.ToRepresentation(r, obj)
 }
 
-// write passes the request's JSON object to ToInternal, encoded again: the
-// body was decoded to check it is an object, as DRF's Serializer requires.
-func (w customWriter[T]) write(c *Context, input map[string]any, obj *T, _ bool) error {
-	data, err := renderJSON(input)
-	if err != nil {
-		return err
-	}
-	c.manyToMany = nil
-	return w.s.ToInternal(c, data, obj)
+// write leaves reading the input to ToInternal, which reads r.Data: input
+// was only checked to be an object, as DRF's Serializer requires.
+func (w customWriter[T]) write(r *Request, _ map[string]any, obj *T, _ bool) {
+	r.manyToMany = nil
+	w.s.ToInternal(r, obj)
 }
 
 // create serves POST on the list URL: it validates the body, then saves the
 // object with PerformCreate, all in one transaction.
-func (r *resource[T]) create(c *Context) (any, error) {
-	s, err := r.serializerFor(c)
-	if err != nil {
-		return nil, err
-	}
-	input, err := requestObject(c)
-	if err != nil {
-		return nil, err
-	}
+func (res *resource[T]) create(r *Request) any {
+	s := res.serializerFor(r)
+	input := Must(asObject(r.data()))
 	var out any
-	err = painless.Atomic(c.Request.Context(), c.DB, func(tx painless.DB) error {
-		c.DB = tx
+	Check(painless.Atomic(r.Context(), r.DB, func(tx painless.DB) error {
+		r.DB = tx
 		obj := painless.New[T]()
-		if err := s.write(c, input, &obj, false); err != nil {
-			return err
-		}
-		if err := r.hooks.PerformCreate(c, &obj); err != nil {
-			return err
-		}
-		out, err = s.represent(c, &obj)
-		return err
-	})
-	return out, r.uniqueError(err)
+		s.write(r, input, &obj, false)
+		res.hooks.PerformCreate(r, &obj)
+		out = s.represent(r, &obj)
+		return nil
+	}))
+	return out
 }
 
 // update serves PUT on the detail URL, where every required field must be
 // sent.
-func (r *resource[T]) update(c *Context) (any, error) { return r.change(c, false) }
+func (res *resource[T]) update(r *Request) any { return res.change(r, false) }
 
 // partialUpdate serves PATCH on the detail URL: only the fields sent are
 // validated and saved.
-func (r *resource[T]) partialUpdate(c *Context) (any, error) { return r.change(c, true) }
+func (res *resource[T]) partialUpdate(r *Request) any { return res.change(r, true) }
 
 // change validates the body against GetObject's object and saves it with
 // PerformUpdate, all in one transaction.
-func (r *resource[T]) change(c *Context, partial bool) (any, error) {
+func (res *resource[T]) change(r *Request, partial bool) any {
 	var out any
-	err := painless.Atomic(c.Request.Context(), c.DB, func(tx painless.DB) error {
-		c.DB = tx
-		obj, err := r.hooks.GetObject(c)
-		if err != nil {
-			return err
-		}
-		s, err := r.serializerFor(c)
-		if err != nil {
-			return err
-		}
-		input, err := requestObject(c)
-		if err != nil {
-			return err
-		}
-		if err := s.write(c, input, obj, partial); err != nil {
-			return err
-		}
-		if err := r.hooks.PerformUpdate(c, obj); err != nil {
-			return err
-		}
-		out, err = s.represent(c, obj)
-		return err
-	})
-	return out, r.uniqueError(err)
+	Check(painless.Atomic(r.Context(), r.DB, func(tx painless.DB) error {
+		r.DB = tx
+		obj := res.hooks.GetObject(r)
+		s := res.serializerFor(r)
+		input := Must(asObject(r.data()))
+		s.write(r, input, obj, partial)
+		res.hooks.PerformUpdate(r, obj)
+		out = s.represent(r, obj)
+		return nil
+	}))
+	return out
 }
 
 // destroy serves DELETE on the detail URL.
-func (r *resource[T]) destroy(c *Context) (any, error) {
-	return nil, painless.Atomic(c.Request.Context(), c.DB, func(tx painless.DB) error {
-		c.DB = tx
-		obj, err := r.hooks.GetObject(c)
-		if err != nil {
-			return err
-		}
-		return r.hooks.PerformDestroy(c, obj)
-	})
-}
-
-// requestObject reads the request body as the JSON object a serializer
-// validates.
-func requestObject(c *Context) (map[string]any, error) {
-	data, err := readData(c.Request)
-	if err != nil {
-		return nil, err
-	}
-	return asObject(data)
+func (res *resource[T]) destroy(r *Request) any {
+	Check(painless.Atomic(r.Context(), r.DB, func(tx painless.DB) error {
+		r.DB = tx
+		res.hooks.PerformDestroy(r, res.hooks.GetObject(r))
+		return nil
+	}))
+	return nil
 }
 
 // write validates input and applies it to obj, whose id is 0 for a new
 // object, in DRF's order: each field, then its Validate<Field> hook; once
 // every field is valid, the unique_together sets, then the serializer's
-// Validate. Many-to-many ids go to the Context, for Perform* to link once
+// Validate. Many-to-many ids go to the Request, for Perform* to link once
 // obj is saved.
-func (m *modelWriter[T]) write(c *Context, input map[string]any, obj *T, partial bool) error {
+func (m *modelWriter[T]) write(r *Request, input map[string]any, obj *T, partial bool) {
 	v := reflect.ValueOf(obj).Elem()
-	id := v.FieldByIndex(m.r.info.Field("id").Index).Int()
-	values, err := m.plan.toInternal(c, input, partial, id)
+	id := v.FieldByIndex(m.res.info.Field("id").Index).Int()
+	values, err := m.plan.toInternal(r, input, partial, id)
 	invalid, isInvalid := err.(*ValidationErrors)
 	if err != nil && !isInvalid {
-		return err
+		Raise(err)
 	}
 	if invalid == nil {
 		invalid = &ValidationErrors{}
 	}
-	if values, err = m.plan.runFieldHooks(c, m.value, values, invalid); err != nil {
-		return err
-	}
+	values = m.plan.runFieldHooks(r, m.value, values, invalid)
 	if len(invalid.Fields) > 0 || len(invalid.Messages) > 0 {
-		return invalid
+		Raise(invalid)
 	}
-	c.manyToMany = nil
+	r.manyToMany = nil
 	for _, fv := range values {
 		if fv.field.Type == schema.TypeManyToMany {
-			c.manyToMany = append(c.manyToMany, fv)
+			r.manyToMany = append(r.manyToMany, fv)
 			continue
 		}
-		if err := setField(v, fv); err != nil {
-			return err
-		}
+		Check(setField(v, fv))
 	}
-	if err := m.plan.checkUniqueTogether(c, v, id); err != nil {
-		return err
-	}
-	return m.plan.runValidate(c, m.value, obj)
+	Check(m.plan.checkUniqueTogether(r, v, id))
+	m.plan.runValidate(r, m.value, obj)
 }
 
 // uniqueViolation is Postgres's SQLSTATE for a broken unique constraint.
@@ -632,17 +534,17 @@ const uniqueViolation = "23505"
 // uniqueError turns a unique violation that Postgres caught on this model's
 // table, such as when two requests create the same title at once, into the
 // 400 the checks before saving give.
-func (r *resource[T]) uniqueError(err error) error {
+func (res *resource[T]) uniqueError(err error) error {
 	var ie *painless.IntegrityError
-	if !errors.As(err, &ie) || ie.Err.Code != uniqueViolation || ie.Table != r.info.Table {
+	if !errors.As(err, &ie) || ie.Err.Code != uniqueViolation || ie.Table != res.info.Table {
 		return err
 	}
 	if len(ie.Fields) == 1 {
-		if f := r.info.Field(ie.Fields[0]); f != nil && f.Unique {
-			return FieldError(f.Name, uniqueMessage(r.info, f))
+		if f := res.info.Field(ie.Fields[0]); f != nil && f.Unique {
+			return FieldError(f.Name, uniqueMessage(res.info, f))
 		}
 	}
-	for _, set := range r.info.UniqueTogether {
+	for _, set := range res.info.UniqueTogether {
 		if len(set) == len(ie.Fields) && !slices.ContainsFunc(set, func(n string) bool { return !slices.Contains(ie.Fields, n) }) {
 			return ValidationError(uniqueTogetherMessage(set))
 		}

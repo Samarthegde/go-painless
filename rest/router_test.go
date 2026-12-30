@@ -18,9 +18,9 @@ type productViewSet struct{ ModelViewSet[Product] }
 
 type tagViewSet struct{ ReadOnlyModelViewSet[Tag] }
 
-type slugViewSet struct{ ModelViewSet[Product] }
-
-func (*slugViewSet) Meta() Meta { return Meta{LookupField: "slug"} }
+type slugViewSet struct {
+	ModelViewSet[Product] `lookup_field:"slug"`
+}
 
 // apiHandler returns the handler of a router on db with products and tags
 // registered. change, when given, adjusts the settings first.
@@ -281,30 +281,31 @@ func TestConcurrentRequests(t *testing.T) {
 
 type notAViewSet struct{}
 
-type lookupTypo struct{ ModelViewSet[Product] }
+type lookupTypo struct {
+	ModelViewSet[Product] `lookup_field:"sulg"`
+}
 
-func (*lookupTypo) Meta() Meta { return Meta{LookupField: "sulg"} }
+type lookupFloat struct {
+	ModelViewSet[Product] `lookup_field:"price"`
+}
 
-type lookupFloat struct{ ModelViewSet[Product] }
+type wrongModelSerializer struct {
+	ModelViewSet[Product]
+	SerializerClass ModelSerializer[Tag]
+}
 
-func (*lookupFloat) Meta() Meta { return Meta{LookupField: "price"} }
+type notASerializer struct {
+	ModelViewSet[Product]
+	SerializerClass string
+}
 
-type wrongModelSerializer struct{ ModelViewSet[Product] }
+type badSerializerViewSet struct {
+	ModelViewSet[Product]
+	SerializerClass badFieldsOnlySerializer
+}
 
-func (*wrongModelSerializer) Meta() Meta { return Meta{Serializer: &ModelSerializer[Tag]{}} }
-
-type notASerializer struct{ ModelViewSet[Product] }
-
-func (*notASerializer) Meta() Meta { return Meta{Serializer: "title"} }
-
-type badSerializerViewSet struct{ ModelViewSet[Product] }
-
-func (*badSerializerViewSet) Meta() Meta { return Meta{Serializer: &badFieldsOnlySerializer{}} }
-
-type badFieldsOnlySerializer struct{ ModelSerializer[Product] }
-
-func (badFieldsOnlySerializer) Meta() SerializerMeta {
-	return SerializerMeta{Fields: []string{"title", "titel"}}
+type badFieldsOnlySerializer struct {
+	ModelSerializer[Product] `fields:"title,titel"`
 }
 
 // offlineDB returns a pool that never connects, for tests that only build
@@ -345,11 +346,11 @@ func TestHandlerReportsEveryProblem(t *testing.T) {
   Register("values"): pass a pointer to the viewset, such as &productViewSet{}
   Register("things"): notAViewSet is not a viewset; embed rest.ModelViewSet[T] or rest.ReadOnlyModelViewSet[T] in it
   Register("nothing"): the viewset is nil
-  lookupTypo.Meta: LookupField "sulg" is not a field of shop.Product
-  lookupFloat.Meta: LookupField "price" is a double field; use an integer, string or foreign key field
-  wrongModelSerializer.Meta: Serializer ModelSerializer[Tag] serializes shop.Tag, not shop.Product
-  notASerializer.Meta: Serializer string is not a serializer; embed rest.ModelSerializer[Product] in it, or implement rest.Serializer[Product]
-  badFieldsOnlySerializer.Meta: Fields has "titel", which is not a field of shop.Product. Choices are: body, category, created_at, display_title, id, in_stock, price, published_at, slug, stock, tags, title, updated_at
+  lookupTypo: lookup_field "sulg" is not a field of shop.Product
+  lookupFloat: lookup_field "price" is a double field; use an integer, string or foreign key field
+  wrongModelSerializer.SerializerClass: ModelSerializer[Tag] serializes shop.Tag, not shop.Product
+  notASerializer.SerializerClass: string is not a serializer; embed rest.ModelSerializer[Product] in it, or implement rest.Serializer[Product]
+  badFieldsOnlySerializer: fields has "titel", which is not a field of shop.Product. Choices are: body, category, created_at, display_title, id, in_stock, price, published_at, slug, stock, tags, title, updated_at
   productViewSet: this viewset value is already registered; give each prefix its own value, such as &productViewSet{}
   Settings: DB is required, such as the pool from painless.Connect
   Settings: Prefix "api" must be a path such as /api, of letters, digits, _, ., ~ and -`

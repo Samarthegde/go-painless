@@ -12,33 +12,23 @@ import (
 	painless "github.com/Samarthegde/go-painless"
 )
 
-// Serializers over Product with each Meta option.
+// Serializers over Product with each class Meta option.
 
-type productFieldsSerializer struct{ ModelSerializer[Product] }
-
-func (productFieldsSerializer) Meta() SerializerMeta {
-	return SerializerMeta{Fields: []string{"title", "price", "category"}}
+type productFieldsSerializer struct {
+	ModelSerializer[Product] `fields:"title,price,category"`
 }
 
-type productExcludeSerializer struct{ ModelSerializer[Product] }
-
-func (productExcludeSerializer) Meta() SerializerMeta {
-	return SerializerMeta{Exclude: []string{"body", "slug", "display_title", "tags"}}
+type productExcludeSerializer struct {
+	ModelSerializer[Product] `exclude:"body, slug, display_title, tags"`
 }
 
-type productOnlySerializer struct{ ModelSerializer[Product] }
-
-func (productOnlySerializer) Meta() SerializerMeta {
-	return SerializerMeta{
-		Fields:          AllFields,
-		ReadOnlyFields:  []string{"in_stock"},
-		WriteOnlyFields: []string{"stock", "body"},
-	}
+type productOnlySerializer struct {
+	ModelSerializer[Product] `fields:"__all__" read_only_fields:"in_stock" write_only_fields:"stock,body"`
 }
 
-// testContext returns a Context for a GET request on db.
-func testContext(db painless.DB) *Context {
-	return &Context{Request: httptest.NewRequest("GET", "http://example.com/api/", nil), DB: db, Action: "retrieve"}
+// testRequest returns a Request for a GET request on db.
+func testRequest(db painless.DB) *Request {
+	return newRequest(httptest.NewRequest("GET", "http://example.com/api/", nil), db, "retrieve", map[string]string{})
 }
 
 // mustPlan returns a serializer's plan, failing the test on problems.
@@ -52,9 +42,9 @@ func mustPlan(t *testing.T, s modelSerializer) *serializerPlan {
 }
 
 // representJSON renders obj with the plan.
-func representJSON(t *testing.T, c *Context, p *serializerPlan, obj any) []byte {
+func representJSON(t *testing.T, r *Request, p *serializerPlan, obj any) []byte {
 	t.Helper()
-	o, err := p.represent(c, obj)
+	o, err := p.represent(r, obj)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +85,7 @@ func TestRepresentEveryType(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := representJSON(t, testContext(db), mustPlan(t, &ModelSerializer[Sample]{}), &got)
+	body := representJSON(t, testRequest(db), mustPlan(t, &ModelSerializer[Sample]{}), &got)
 	want := fmt.Sprintf(`{"id":%d,"label":"Fish & <Chips>","notes":"café — naïve","big":1099511627776,"int":-7,`+
 		`"medium":2147483647,"small":-32768,"double":12.5,"real":0.1,"flag":true,"at":"2026-01-02T03:04:05Z",`+
 		`"label_ptr":null,"notes_ptr":"x","big_ptr":null,"int_ptr":0,"medium_ptr":null,"small_ptr":3,`+
@@ -138,7 +128,7 @@ func TestRepresentMetaOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := testContext(db)
+	r := testRequest(db)
 	tests := []struct {
 		name string
 		s    modelSerializer
@@ -156,7 +146,7 @@ func TestRepresentMetaOptions(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			body := representJSON(t, c, mustPlan(t, tt.s), &got)
+			body := representJSON(t, r, mustPlan(t, tt.s), &got)
 			if want := fmt.Sprintf(tt.want, p.ID, lamps.ID, red.ID); string(body) != want {
 				t.Errorf("representation\n  %s\nwant\n  %s", body, want)
 			}
@@ -192,7 +182,7 @@ func TestListLoadsManyToManyWithoutQueryPerRow(t *testing.T) {
 		newProduct(t, db, fmt.Sprintf("Lamp %02d", i), lamps.ID, red.ID, blue.ID)
 	}
 	counted, counter := counting(t, db)
-	c := testContext(counted)
+	r := testRequest(counted)
 	plan := mustPlan(t, &ModelSerializer[Product]{})
 	list := func(n int) {
 		qs := painless.Objects[Product](counted).PrefetchRelated(plan.manyToManyOutput()...).Limit(n)
@@ -201,7 +191,7 @@ func TestListLoadsManyToManyWithoutQueryPerRow(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i := range products {
-			body := representJSON(t, c, plan, &products[i])
+			body := representJSON(t, r, plan, &products[i])
 			if !strings.Contains(string(body), fmt.Sprintf(`"tags":[%d,%d]`, red.ID, blue.ID)) {
 				t.Errorf("product %d: %s; want both tags", i, body)
 			}
@@ -235,7 +225,7 @@ func TestManyToManyLoadedWhenNotPrefetched(t *testing.T) {
 			t.Fatal(err)
 		}
 		var body []byte
-		if n := counter.queries(func() { body = representJSON(t, testContext(counted), plan, &p) }); n != 1 {
+		if n := counter.queries(func() { body = representJSON(t, testRequest(counted), plan, &p) }); n != 1 {
 			t.Errorf("representing sent %d statements; want 1, to read the tags", n)
 		}
 		assertJSON(t, body, tt.want)
@@ -244,7 +234,7 @@ func TestManyToManyLoadedWhenNotPrefetched(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if n := counter.queries(func() { body = representJSON(t, testContext(counted), plan, &prefetched) }); n != 0 {
+		if n := counter.queries(func() { body = representJSON(t, testRequest(counted), plan, &prefetched) }); n != 0 {
 			t.Errorf("representing prefetched tags sent %d statements; want 0", n)
 		}
 		if string(body) != tt.want {
@@ -253,34 +243,26 @@ func TestManyToManyLoadedWhenNotPrefetched(t *testing.T) {
 	}
 }
 
-type productFieldsTagsSerializer struct{ ModelSerializer[Product] }
-
-func (productFieldsTagsSerializer) Meta() SerializerMeta {
-	return SerializerMeta{Fields: []string{"title", "tags"}}
+type productFieldsTagsSerializer struct {
+	ModelSerializer[Product] `fields:"title,tags"`
 }
 
-type badFieldsSerializer struct{ ModelSerializer[Product] }
-
-func (badFieldsSerializer) Meta() SerializerMeta {
-	return SerializerMeta{
-		Fields:          []string{"title", "titel", "title", AllFields[0]},
-		Exclude:         []string{"nope"},
-		ReadOnlyFields:  []string{"price", "colour"},
-		WriteOnlyFields: []string{"price"},
-	}
+type badFieldsSerializer struct {
+	ModelSerializer[Product] `fields:"title,titel,title,__all__" exclude:"nope" read_only_fields:"price,colour" write_only_fields:"price,shade"`
 }
 
 func TestPlanProblems(t *testing.T) {
 	_, problems := planFor(&badFieldsSerializer{})
 	choices := "Choices are: body, category, created_at, display_title, id, in_stock, price, published_at, slug, stock, tags, title, updated_at"
 	want := []string{
-		"badFieldsSerializer.Meta: Fields can't combine AllFields with field names",
-		"badFieldsSerializer.Meta: Cannot set both 'fields' and 'exclude' options on serializer badFieldsSerializer.",
-		`badFieldsSerializer.Meta: Fields has "titel", which is not a field of shop.Product. ` + choices,
-		`badFieldsSerializer.Meta: Fields lists "title" twice`,
-		`badFieldsSerializer.Meta: Exclude has "nope", which is not a field of shop.Product. ` + choices,
-		`badFieldsSerializer.Meta: ReadOnlyFields has "colour", which is not a field of shop.Product. ` + choices,
-		`badFieldsSerializer.Meta: "price" can't be in both ReadOnlyFields and WriteOnlyFields`,
+		"badFieldsSerializer: fields can't combine __all__ with field names",
+		"badFieldsSerializer: Cannot set both 'fields' and 'exclude' options on serializer badFieldsSerializer.",
+		`badFieldsSerializer: fields has "titel", which is not a field of shop.Product. ` + choices,
+		`badFieldsSerializer: fields lists "title" twice`,
+		`badFieldsSerializer: exclude has "nope", which is not a field of shop.Product. ` + choices,
+		`badFieldsSerializer: read_only_fields has "colour", which is not a field of shop.Product. ` + choices,
+		`badFieldsSerializer: write_only_fields has "shade", which is not a field of shop.Product. ` + choices,
+		`badFieldsSerializer: "price" can't be in both read_only_fields and write_only_fields`,
 	}
 	var got []string
 	for _, p := range problems {

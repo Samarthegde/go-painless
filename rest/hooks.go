@@ -16,8 +16,7 @@ import (
 // whose name is close to a hook's is reported as a likely misspelling.
 
 var (
-	contextType = reflect.TypeFor[*Context]()
-	errorType   = reflect.TypeFor[error]()
+	requestType = reflect.TypeFor[*Request]()
 	idsType     = reflect.TypeFor[[]int64]()
 )
 
@@ -145,8 +144,7 @@ func editDistance(a, b string) int {
 func (p *serializerPlan) findHooks(t reflect.Type) []problem {
 	model := p.info.Type
 	hooks := []hook{
-		{"Meta", reflect.FuncOf(nil, []reflect.Type{reflect.TypeFor[SerializerMeta]()}, false)},
-		{"Validate", reflect.FuncOf([]reflect.Type{contextType, reflect.PointerTo(model)}, []reflect.Type{errorType}, false)},
+		{"Validate", reflect.FuncOf([]reflect.Type{requestType, reflect.PointerTo(model)}, nil, false)},
 	}
 	fieldHook := map[string]int{} // hook name → index in p.fields
 	for i, f := range p.fields {
@@ -155,7 +153,7 @@ func (p *serializerPlan) findHooks(t reflect.Type) []problem {
 		}
 		v := hookValueType(model, f.Field)
 		hooks = append(hooks, hook{"Validate" + f.GoName,
-			reflect.FuncOf([]reflect.Type{contextType, v}, []reflect.Type{v, errorType}, false)})
+			reflect.FuncOf([]reflect.Type{requestType, v}, []reflect.Type{v}, false)})
 		fieldHook["Validate"+f.GoName] = i
 	}
 	names := make([]string, len(hooks))
@@ -205,9 +203,10 @@ func hookValueType(model reflect.Type, f *painless.Field) reflect.Type {
 
 // runFieldHooks calls the Validate<Field> hook of each validated value on
 // the serializer s, like DRF's validate_<field>: the value it returns is
-// the one stored, and its validation errors are added to invalid, under the
-// field unless they name fields. Any other error is returned.
-func (p *serializerPlan) runFieldHooks(c *Context, s reflect.Value, values []fieldValue, invalid *ValidationErrors) ([]fieldValue, error) {
+// the one stored, and the validation errors it raises are added to invalid,
+// under the field unless they name fields. Any other error it raises goes
+// on.
+func (p *serializerPlan) runFieldHooks(r *Request, s reflect.Value, values []fieldValue, invalid *ValidationErrors) []fieldValue {
 	hooks := map[*painless.Field]string{}
 	for _, f := range p.fields {
 		if f.hook != "" {
@@ -221,15 +220,12 @@ func (p *serializerPlan) runFieldHooks(c *Context, s reflect.Value, values []fie
 			out = append(out, v)
 			continue
 		}
-		arg, err := p.hookArg(v)
-		if err != nil {
-			return nil, err
-		}
-		res := s.MethodByName(name).Call([]reflect.Value{reflect.ValueOf(c), arg})
-		if err, _ := res[1].Interface().(error); err != nil {
+		arg := Must(p.hookArg(v))
+		var res []reflect.Value
+		if err := catch(func() { res = s.MethodByName(name).Call([]reflect.Value{reflect.ValueOf(r), arg}) }); err != nil {
 			ve, ok := asValidationErrors(err)
 			if !ok {
-				return nil, err
+				Raise(err)
 			}
 			invalid.merge(&ValidationErrors{Fields: ve.Fields})
 			if len(ve.Messages) > 0 {
@@ -239,18 +235,15 @@ func (p *serializerPlan) runFieldHooks(c *Context, s reflect.Value, values []fie
 		}
 		out = append(out, fieldValue{field: v.field, value: hookResult(v.field, res[0])})
 	}
-	return out, nil
+	return out
 }
 
 // runValidate calls the serializer's Validate hook on obj, the model with
-// the input applied, like DRF's validate.
-func (p *serializerPlan) runValidate(c *Context, s reflect.Value, obj any) error {
-	if !p.validate {
-		return nil
+// the input applied, like DRF's validate. What it raises goes on.
+func (p *serializerPlan) runValidate(r *Request, s reflect.Value, obj any) {
+	if p.validate {
+		s.MethodByName("Validate").Call([]reflect.Value{reflect.ValueOf(r), reflect.ValueOf(obj)})
 	}
-	res := s.MethodByName("Validate").Call([]reflect.Value{reflect.ValueOf(c), reflect.ValueOf(obj)})
-	err, _ := res[0].Interface().(error)
-	return err
 }
 
 // hookArg returns a validated value as its field's Go type.

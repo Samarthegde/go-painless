@@ -2,7 +2,6 @@ package rest
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -24,20 +23,18 @@ type productInput struct {
 	Category *int64   `json:"category"`
 }
 
-func (productOut) ToRepresentation(c *Context, p *Product) (any, error) {
-	return productOutput{ID: p.ID, Name: p.Title, DisplayPrice: fmt.Sprintf("$%.2f", p.Price)}, nil
+func (productOut) ToRepresentation(r *Request, p *Product) any {
+	return productOutput{ID: p.ID, Name: p.Title, DisplayPrice: fmt.Sprintf("$%.2f", p.Price)}
 }
 
-func (productOut) ToInternal(c *Context, data json.RawMessage, p *Product) error {
+func (productOut) ToInternal(r *Request, p *Product) {
 	var in productInput
-	if err := json.Unmarshal(data, &in); err != nil {
-		return ValidationError("Invalid input.")
-	}
-	partial := c.Action == "partial_update"
+	r.Decode(&in)
+	partial := r.Action == "partial_update"
 	var errs []error
 	switch {
 	case in.Name != nil && *in.Name == "boom":
-		return errors.New("pq: deadlock detected")
+		Check(errors.New("pq: deadlock detected"))
 	case in.Name != nil:
 		p.Title = *in.Name
 	case !partial:
@@ -56,12 +53,15 @@ func (productOut) ToInternal(c *Context, data json.RawMessage, p *Product) error
 		errs = append(errs, FieldError("category", "This field is required."))
 	}
 	p.Stock, p.InStock = 1, true
-	return errors.Join(errs...)
+	if len(errs) > 0 {
+		Raise(errors.Join(errs...))
+	}
 }
 
-type customViewSet struct{ ModelViewSet[Product] }
-
-func (*customViewSet) Meta() Meta { return Meta{Serializer: productOut{}} }
+type customViewSet struct {
+	ModelViewSet[Product]
+	SerializerClass productOut
+}
 
 func TestHandWrittenSerializer(t *testing.T) {
 	fx := newFixture(t)
@@ -91,6 +91,8 @@ func TestHandWrittenSerializer(t *testing.T) {
 	expect(t, fx.do("POST", "/api/products/", `[]`), 400,
 		`{"non_field_errors": ["Invalid data. Expected a dictionary, but got list."]}`)
 	expect(t, fx.do("POST", "/api/products/", `{"name": "boom", "category": $lamps}`), 500, `{"detail": "A server error occurred."}`)
+	expect(t, fx.do("POST", "/api/products/", `{"name": 5, "category": $lamps}`), 400,
+		`{"detail": "JSON parse error - json: cannot unmarshal number into Go struct field productInput.name of type string"}`)
 	expect(t, fx.do("POST", "/api/products/", `{"name": "Desk Lamp", "category": $lamps}`), 400,
 		`{"title": ["product with this title already exists."]}`)
 	if n := count(t, fx.db, "shop_product"); n != 1 {
@@ -98,9 +100,19 @@ func TestHandWrittenSerializer(t *testing.T) {
 	}
 }
 
-type pointerCustomViewSet struct{ ModelViewSet[Product] }
+// pointerOut is productOut with pointer receivers.
+type pointerOut struct{}
 
-func (*pointerCustomViewSet) Meta() Meta { return Meta{Serializer: &productOut{}} }
+func (*pointerOut) ToRepresentation(r *Request, p *Product) any {
+	return productOut{}.ToRepresentation(r, p)
+}
+
+func (*pointerOut) ToInternal(r *Request, p *Product) { productOut{}.ToInternal(r, p) }
+
+type pointerCustomViewSet struct {
+	ModelViewSet[Product]
+	SerializerClass pointerOut
+}
 
 func TestHandWrittenSerializerPassesTheChecks(t *testing.T) {
 	if got := handlerError(t, func(r *Router) {

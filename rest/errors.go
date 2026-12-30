@@ -19,9 +19,9 @@ const NonFieldErrors = "non_field_errors"
 const serverErrorDetail = "A server error occurred."
 
 // APIError is an error answered with Status and {"detail": Detail}, like
-// raising one of DRF's APIException subclasses:
+// one of DRF's APIException subclasses:
 //
-//	return rest.APIError{Status: http.StatusForbidden, Detail: "Not yours."}
+//	rest.Raise(rest.APIError{Status: http.StatusForbidden, Detail: "Not yours."})
 //
 // A Status outside 400–599 is a mistake, answered as a server error.
 type APIError struct {
@@ -40,9 +40,10 @@ func NotFound() error {
 
 // ValidationErrors is the error of a failed validation, answered with 400
 // and DRF's body: each field's messages under its name, and Messages under
-// non_field_errors. Create one with ValidationError or FieldError.
+// non_field_errors. Create one with ValidationError or FieldError, and
+// raise it with Raise.
 type ValidationErrors struct {
-	// Messages belong to no field. Returned from a serializer's
+	// Messages belong to no field. Raised from a serializer's
 	// Validate<Field> hook, they go under that field instead.
 	Messages []string
 	// Fields holds the messages of each field, by field name.
@@ -84,19 +85,19 @@ func (e *ValidationErrors) merge(other *ValidationErrors) {
 }
 
 // ValidationError returns the error of DRF's serializers.ValidationError.
-// From a serializer's Validate hook, the messages go under
+// Raised from a serializer's Validate hook, the messages go under
 // non_field_errors; from a Validate<Field> hook, under that field.
 //
-//	return "", rest.ValidationError("No shouting.")
+//	rest.Raise(rest.ValidationError("No shouting."))
 func ValidationError(messages ...string) error {
 	return &ValidationErrors{Messages: messages}
 }
 
 // FieldError returns a validation error with messages for one field, like
 // raising ValidationError({"price": ["Too low."]}) in DRF. Several can be
-// returned together with errors.Join.
+// raised together with errors.Join.
 //
-//	return rest.FieldError("price", "Too low.")
+//	rest.Raise(rest.FieldError("price", "Too low."))
 func FieldError(field string, messages ...string) error {
 	return &ValidationErrors{Fields: map[string][]string{field: messages}}
 }
@@ -139,10 +140,11 @@ func clientError(err error) error {
 	return err
 }
 
-// Response is what an action returns to choose its status code and headers,
-// like DRF's Response. Data is rendered as JSON; nil Data sends no body.
+// Response is what an extra action returns, like DRF's Response: Data
+// rendered as JSON with Status and Headers. Status 0 is 200, and nil Data
+// sends no body.
 //
-//	return rest.Response{Status: http.StatusAccepted, Data: map[string]string{"status": "queued"}}, nil
+//	return rest.Response{Status: http.StatusAccepted, Data: map[string]string{"status": "queued"}}
 type Response struct {
 	Status  int // 200 when 0
 	Data    any

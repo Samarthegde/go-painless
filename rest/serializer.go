@@ -17,103 +17,88 @@ import (
 // allFieldsName is DRF's fields = '__all__'.
 const allFieldsName = "__all__"
 
-// AllFields, as SerializerMeta.Fields, includes every field of the model,
-// like DRF's fields = '__all__'. It is also what an empty Fields means.
-var AllFields = []string{allFieldsName}
-
-// SerializerMeta configures a ModelSerializer, like the Meta class of DRF's
-// ModelSerializer. Names are model field names, such as in_stock or
-// category.
-type SerializerMeta struct {
-	// Fields lists the fields to include, in output order. Empty, or
-	// AllFields, means every field: id, then the other fields in declaration
-	// order, then foreign keys, then many-to-many fields, as DRF orders them.
-	Fields []string
-	// Exclude leaves fields out of the default list. It can't be combined
-	// with Fields.
-	Exclude []string
-	// ReadOnlyFields are output but never written from input. id, auto_now
-	// and auto_now_add fields are always read-only.
-	ReadOnlyFields []string
-	// WriteOnlyFields are written from input but never output.
-	WriteOnlyFields []string
-}
-
 // ModelSerializer serializes model T from its field information, like DRF's
-// ModelSerializer. Embed it and configure it with a Meta method:
+// ModelSerializer. Embed it, with DRF's class Meta options as its tag:
 //
 //	type ProductSerializer struct {
-//	    rest.ModelSerializer[catalog.Product]
+//	    rest.ModelSerializer[catalog.Product] `fields:"__all__" read_only_fields:"in_stock"`
 //	}
 //
-//	func (ProductSerializer) Meta() rest.SerializerMeta {
-//	    return rest.SerializerMeta{Fields: rest.AllFields, ReadOnlyFields: []string{"in_stock"}}
-//	}
+// The options are model field names, such as in_stock or category,
+// separated by commas:
+//   - fields: the fields to include, in output order. __all__, or no fields
+//     tag, means every field: id, then the other fields in declaration
+//     order, then foreign keys, then many-to-many fields, as DRF orders
+//     them.
+//   - exclude: fields left out of every field. It can't be combined with
+//     fields.
+//   - read_only_fields: output but never written from input. id, auto_now
+//     and auto_now_add fields are always read-only.
+//   - write_only_fields: written from input but never output.
 //
-// Validation hooks are methods, like DRF's validate_<field> and validate:
+// Validation hooks are methods, like DRF's validate_<field> and validate,
+// and raise a ValidationError or FieldError to refuse the input:
 //
 //	// The value has the field's Go type ([]int64 for a many-to-many field).
 //	// The value returned is the one stored.
-//	func (s *ProductSerializer) ValidateTitle(c *rest.Context, title string) (string, error)
+//	func (s *ProductSerializer) ValidateTitle(r *rest.Request, title string) string
 //	// Checks the object with the input applied, once every field is valid.
-//	func (s *ProductSerializer) Validate(c *rest.Context, p *catalog.Product) error
+//	func (s *ProductSerializer) Validate(r *rest.Request, p *catalog.Product)
 //
-// Register reports a hook with another signature, a Validate<Field> naming
-// no field the serializer writes, and names that look like misspelled hooks.
+// Errors raised by ValidateTitle go under title, and those raised by
+// Validate under non_field_errors, unless they name fields. Handler reports
+// a hook with another signature, a Validate<Field> naming no field the
+// serializer writes, names that look like misspelled hooks, and mistakes in
+// the tag.
 //
 // Its JSON keys are the field names. A foreign key is its related id and a
 // many-to-many field a list of ids, like DRF's PrimaryKeyRelatedField, and
 // a datetime is ISO 8601 in UTC, as DRF prints it. A serializer keeps no
-// state: one value serves every request, and Meta must return the same
-// configuration every time.
+// state: one value serves every request.
 type ModelSerializer[T any] struct{}
-
-// Meta returns the default configuration: every field. A serializer that
-// embeds ModelSerializer overrides it by defining its own Meta method.
-func (ModelSerializer[T]) Meta() SerializerMeta { return SerializerMeta{} }
 
 // modelInfo returns T's field information, and marks ModelSerializer and the
 // types that embed it.
 func (ModelSerializer[T]) modelInfo() (*painless.ModelInfo, error) { return painless.Info[T]() }
 
 // Serializer is implemented by hand-written serializers of model T, whose
-// JSON differs from the model's fields, like DRF's plain Serializer. Put a
-// value in Meta.Serializer in place of a ModelSerializer:
+// JSON differs from the model's fields, like DRF's plain Serializer. Name it
+// in a viewset's SerializerClass field in place of a ModelSerializer:
 //
-//	func (ProductOut) ToRepresentation(c *rest.Context, p *catalog.Product) (any, error) {
-//	    return productJSON{Name: p.Title, DisplayPrice: fmt.Sprintf("$%.2f", p.Price)}, nil
+//	func (ProductOut) ToRepresentation(r *rest.Request, p *catalog.Product) any {
+//	    return productJSON{Name: p.Title, DisplayPrice: fmt.Sprintf("$%.2f", p.Price)}
 //	}
 //
-//	func (ProductOut) ToInternal(c *rest.Context, data json.RawMessage, p *catalog.Product) error {
+//	func (ProductOut) ToInternal(r *rest.Request, p *catalog.Product) {
 //	    var in productInput
-//	    if err := json.Unmarshal(data, &in); err != nil { ... }
-//	    if in.Name == "" { return rest.FieldError("name", "This field is required.") }
+//	    r.Decode(&in)
+//	    if in.Name == "" {
+//	        rest.Raise(rest.FieldError("name", "This field is required."))
+//	    }
 //	    p.Title = in.Name
-//	    return nil
 //	}
 //
-// Errors are answered as from any hook: ValidationError and FieldError with
-// 400, a plain error with 500.
+// Errors it raises are answered as from any hook: ValidationError and
+// FieldError with 400, a plain error with 500.
 type Serializer[T any] interface {
 	// ToRepresentation returns obj as the value rendered to JSON, such as a
 	// struct with json tags.
-	ToRepresentation(c *Context, obj *T) (any, error)
-	// ToInternal reads the request's JSON object into obj: a new object
-	// holding the model's defaults for create, GetObject's object for
-	// update and partial_update, which c.Action names.
-	ToInternal(c *Context, data json.RawMessage, obj *T) error
+	ToRepresentation(r *Request, obj *T) any
+	// ToInternal reads the request's JSON object, r.Data, into obj: a new
+	// object holding the model's defaults for create, GetObject's object
+	// for update and partial_update, which r.Action names.
+	ToInternal(r *Request, obj *T)
 }
 
 // modelSerializer is implemented by ModelSerializer[T] and every type that
 // embeds it.
 type modelSerializer interface {
-	Meta() SerializerMeta
 	modelInfo() (*painless.ModelInfo, error)
 }
 
 // problem is one configuration mistake, reported by Router.Handler.
 type problem struct {
-	object  string // what is wrong, such as ProductSerializer.Meta
+	object  string // what is wrong, such as ProductSerializer or ProductViewSet.SerializerClass
 	message string
 }
 
@@ -139,7 +124,7 @@ type serializerField struct {
 }
 
 // serializerPlan is what a ModelSerializer does, worked out once from its
-// type and Meta.
+// type and tag.
 type serializerPlan struct {
 	name     string // the serializer's type name, for messages
 	info     *painless.ModelInfo
@@ -188,38 +173,30 @@ func newPlan(name string, s modelSerializer) (*serializerPlan, []problem) {
 	if err != nil {
 		return nil, []problem{{name, err.Error()}}
 	}
-	meta := s.Meta()
-	obj := name + ".Meta"
-	var problems []problem
+	t := reflect.TypeOf(s)
+	tag, _ := embeddedTag(t, "ModelSerializer")
+	values, problems := readTag(name, tag, serializerKeys)
 	report := func(format string, args ...any) {
-		problems = append(problems, problem{obj, fmt.Sprintf(format, args...)})
+		problems = append(problems, problem{name, fmt.Sprintf(format, args...)})
 	}
-	// known checks the names of one Meta list.
-	known := func(list string, names []string) map[string]bool {
-		set := map[string]bool{}
-		for _, n := range names {
-			switch {
-			case info.Field(n) == nil:
-				report("%s has %q, which is not a field of %s. Choices are: %s",
-					list, n, info.Label(), strings.Join(info.FieldNames(), ", "))
-			case set[n]:
-				report("%s lists %q twice", list, n)
-			}
-			set[n] = true
-		}
-		return set
+	fieldsList, hasFields := values["fields"]
+	fields := splitList(fieldsList)
+	useAll := !hasFields || slices.Equal(fields, []string{allFieldsName})
+	switch {
+	case hasFields && len(fields) == 0:
+		report("fields is empty; list field names, or use __all__")
+	case !useAll && slices.Contains(fields, allFieldsName):
+		report("fields can't combine __all__ with field names")
 	}
-
-	useAll := len(meta.Fields) == 0 || slices.Equal(meta.Fields, AllFields)
-	if !useAll && slices.Contains(meta.Fields, allFieldsName) {
-		report("Fields can't combine AllFields with field names")
-	}
-	if len(meta.Fields) > 0 && len(meta.Exclude) > 0 {
+	excludeList := splitList(values["exclude"])
+	if hasFields && len(excludeList) > 0 {
 		report("Cannot set both 'fields' and 'exclude' options on serializer %s.", name)
 	}
-	names := slices.DeleteFunc(slices.Clone(meta.Fields), func(n string) bool { return n == allFieldsName })
-	known("Fields", names)
-	exclude := known("Exclude", meta.Exclude)
+	names := slices.DeleteFunc(slices.Clone(fields), func(n string) bool { return n == allFieldsName })
+	_, ps := fieldNames(name, "fields", names, info)
+	problems = append(problems, ps...)
+	exclude, ps := fieldNames(name, "exclude", excludeList, info)
+	problems = append(problems, ps...)
 	if useAll {
 		names = nil
 		for _, f := range defaultFieldOrder(info) {
@@ -228,11 +205,14 @@ func newPlan(name string, s modelSerializer) (*serializerPlan, []problem) {
 			}
 		}
 	}
-	readOnly := known("ReadOnlyFields", meta.ReadOnlyFields)
-	writeOnly := known("WriteOnlyFields", meta.WriteOnlyFields)
-	for _, n := range meta.ReadOnlyFields {
+	readOnlyList := splitList(values["read_only_fields"])
+	readOnly, ps := fieldNames(name, "read_only_fields", readOnlyList, info)
+	problems = append(problems, ps...)
+	writeOnly, ps := fieldNames(name, "write_only_fields", splitList(values["write_only_fields"]), info)
+	problems = append(problems, ps...)
+	for _, n := range readOnlyList {
 		if writeOnly[n] {
-			report("%q can't be in both ReadOnlyFields and WriteOnlyFields", n)
+			report("%q can't be in both read_only_fields and write_only_fields", n)
 		}
 	}
 
@@ -255,7 +235,6 @@ func newPlan(name string, s modelSerializer) (*serializerPlan, []problem) {
 	if len(problems) > 0 {
 		return nil, problems
 	}
-	t := reflect.TypeOf(s)
 	if t.Kind() != reflect.Pointer {
 		return nil, []problem{{name, fmt.Sprintf("pass a pointer to the serializer, such as &%s{}", name)}}
 	}
@@ -296,14 +275,14 @@ func (p *serializerPlan) manyToManyOutput() []string {
 
 // represent returns the JSON object of obj, a pointer to a model struct:
 // DRF's to_representation.
-func (p *serializerPlan) represent(c *Context, obj any) (object, error) {
+func (p *serializerPlan) represent(r *Request, obj any) (object, error) {
 	v := reflect.ValueOf(obj).Elem()
 	out := make(object, 0, len(p.fields))
 	for _, f := range p.fields {
 		if f.writeOnly {
 			continue
 		}
-		val, err := representField(c, f.Field, v.FieldByIndex(f.Index))
+		val, err := representField(r, f.Field, v.FieldByIndex(f.Index))
 		if err != nil {
 			return nil, fmt.Errorf("painless: serializing %s.%s: %w", p.info.Label(), f.Name, err)
 		}

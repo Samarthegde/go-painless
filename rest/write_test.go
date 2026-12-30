@@ -24,28 +24,25 @@ type orderItemViewSet struct{ ModelViewSet[OrderItem] }
 
 type listingViewSet struct{ ModelViewSet[Listing] }
 
-type writeOnlyViewSet struct{ ModelViewSet[Product] }
-
-func (*writeOnlyViewSet) Meta() Meta { return Meta{Serializer: &productOnlySerializer{}} }
+type writeOnlyViewSet struct {
+	ModelViewSet[Product]
+	SerializerClass productOnlySerializer
+}
 
 // failingCreate fails after its default PerformCreate saved the product and
 // linked its tags, so the transaction must undo both.
 type failingCreate struct{ ModelViewSet[Product] }
 
-func (v *failingCreate) PerformCreate(c *Context, p *Product) error {
-	if err := v.ModelViewSet.PerformCreate(c, p); err != nil {
-		return err
-	}
-	return errors.New("pq: connection reset by peer")
+func (v *failingCreate) PerformCreate(r *Request, p *Product) {
+	v.ModelViewSet.PerformCreate(r, p)
+	Check(errors.New("pq: connection reset by peer"))
 }
 
 // panickingCreate panics after saving.
 type panickingCreate struct{ ModelViewSet[Product] }
 
-func (v *panickingCreate) PerformCreate(c *Context, p *Product) error {
-	if err := v.ModelViewSet.PerformCreate(c, p); err != nil {
-		return err
-	}
+func (v *panickingCreate) PerformCreate(r *Request, p *Product) {
+	v.ModelViewSet.PerformCreate(r, p)
 	panic("boom: SELECT * FROM shop_secret")
 }
 
