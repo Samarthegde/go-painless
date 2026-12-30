@@ -219,6 +219,22 @@ rejected as reading like Go.)
 
 ## Owner notes
 
-- Where to start reading:
-- How to tell it is broken:
-- How to turn it off or undo it:
+- Where to start reading: the README's "API quick start" and "Django REST framework →
+  go-painless", then examples/shop (catalog/serializers.go, views.go, urls.go and the project's
+  urls.go and settings.go). In the code: rest/router.go (`Register`, `build`, `dispatch`, `run`)
+  for a request's path, rest/viewset.go for the actions and hooks, rest/serializer.go and
+  rest/validate.go for serializers, rest/errors.go and rest/raise.go for how errors become
+  responses. docs/adr/0005–0015 give the reasons.
+- How to tell it is broken: `go test -race ./...` (database tests use Docker or
+  `PAINLESS_TEST_POSTGRES`); `runserver` or `URLs.Handler` refusing to start with a
+  `SystemCheckError` lists configuration mistakes; a 500 `{"detail": "A server error
+  occurred."}` has its error and stack in the server log (`Settings.Logger`); a list getting
+  slower with more rows usually means a relation isn't loaded with SelectRelated or
+  PrefetchRelated (the query-counter tests in rest/serializer_test.go and declared_test.go show
+  the pattern).
+- How to turn it off or undo it: the API is opt-in. A project without `rest.Commands` in its
+  manage.go and without `URLs.Handler` mounted serves nothing; removing them and the
+  serializers.go, views.go and urls.go files leaves the ORM as before. The ORM additions
+  (`painless.Date`, `Q`, `QuerySet.OrderedBy`, `Manage` commands) are backwards compatible;
+  undoing a `painless.Date` field means a migration back to another type. To undo the whole
+  feature, revert the drf-core commits on this branch.

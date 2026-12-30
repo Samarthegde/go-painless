@@ -299,15 +299,16 @@ func (d *declaredSpec) selectRelated() string {
 }
 
 // value reads the declared field from obj, a model struct: through the
-// related objects SelectRelated loaded, or else with one query each.
-func (d *declaredSpec) value(r *Request, obj reflect.Value) (any, error) {
+// related objects SelectRelated loaded, or else with one query each, kept
+// in fetched for the other declared fields of the same object.
+func (d *declaredSpec) value(r *Request, obj reflect.Value, fetched map[string]reflect.Value) (any, error) {
 	v := obj
 	for _, fk := range d.path[:len(d.path)-1] {
 		fv := v.FieldByIndex(fk.Index)
 		if fv.FieldByName("ID").Int() == 0 {
 			return nil, nil // a NULL foreign key on the way, as DRF gives it
 		}
-		related, err := relatedObject(r, fv)
+		related, err := relatedObject(r, fv, fetched)
 		if err != nil {
 			return nil, fmt.Errorf("reading %s: %w", fk.Name, err)
 		}
@@ -325,18 +326,31 @@ func (d *declaredSpec) value(r *Request, obj reflect.Value) (any, error) {
 }
 
 // relatedObject returns the object the ForeignKey in fv points to: the one
-// SelectRelated loaded, or else the one Fetch reads.
-func relatedObject(r *Request, fv reflect.Value) (reflect.Value, error) {
+// SelectRelated loaded, one fetched already for this object, or else the
+// one Fetch reads, which is then kept in fetched.
+func relatedObject(r *Request, fv reflect.Value, fetched map[string]reflect.Value) (reflect.Value, error) {
 	// ForeignKey[T].Get and Fetch return the related type T, which only
 	// reflection can call without knowing T.
 	if out := fv.MethodByName("Get").Call(nil); out[1].Bool() {
 		return out[0], nil
 	}
+	key := fmt.Sprintf("%s %d", fv.Type(), fv.FieldByName("ID").Int())
+	if obj, ok := fetched[key]; ok {
+		return obj, nil
+	}
+	// The model's own key fetches in place, so the model keeps what it
+	// loaded, as Django keeps product.category. A key inside a related
+	// object is a copy, which fetched stands in for.
 	fk := reflect.New(fv.Type())
-	fk.Elem().Set(fv)
+	if fv.CanAddr() {
+		fk = fv.Addr()
+	} else {
+		fk.Elem().Set(fv)
+	}
 	out := fk.MethodByName("Fetch").Call([]reflect.Value{reflect.ValueOf(r.Context()), reflect.ValueOf(&r.DB).Elem()})
 	if err, _ := out[1].Interface().(error); err != nil {
 		return reflect.Value{}, err
 	}
+	fetched[key] = out[0]
 	return out[0], nil
 }

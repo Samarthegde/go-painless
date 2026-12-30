@@ -313,6 +313,9 @@ func TestRequestBodyErrors(t *testing.T) {
 		`{"non_field_errors": ["Invalid data. Expected a dictionary, but got list."]}`)
 	expect(t, send("POST", "/api/products/", "text/plain", "title=Lamp"), 415,
 		`{"detail": "Unsupported media type \"text/plain\" in request."}`)
+	// The value is shown as sent, as DRF formats it, not escaped again.
+	expect(t, send("POST", "/api/products/", `text/plain; charset="utf-8"`, "title=Lamp"), 415,
+		`{"detail": "Unsupported media type \"text/plain; charset=\"utf-8\"\" in request."}`)
 	rec := send("POST", "/api/products/", "application/json", `{"title":`)
 	if rec.Code != 400 || !strings.HasPrefix(rec.Body.String(), `{"detail":"JSON parse error - `) {
 		t.Errorf("malformed JSON: %d %s; want 400 with a JSON parse error detail", rec.Code, rec.Body)

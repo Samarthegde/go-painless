@@ -135,6 +135,23 @@ func TestDeclaredFieldsListWithoutQueryPerRow(t *testing.T) {
 	if twenty := list(); twenty != two {
 		t.Errorf("a list of 20 took %d queries and a list of 2 took %d; want the same", twenty, two)
 	}
+
+	// A retrieve reads each related row once, however many declared fields
+	// read it: the product, its tags, its category and the category's
+	// parent, as Django keeps product.category once it has loaded it.
+	desk, err := painless.Objects[Product](db).Get(t.Context(), "title", "Lamp 00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	retrieve := counter.queries(func() {
+		if rec := do(h, "GET", fmt.Sprintf("/api/products/%d/", desk.ID), ""); rec.Code != http.StatusOK ||
+			!strings.Contains(rec.Body.String(), `"parent_name":"Furniture"`) {
+			t.Fatalf("retrieve: %d %s", rec.Code, rec.Body)
+		}
+	})
+	if retrieve != 4 {
+		t.Errorf("a retrieve with four declared fields over two related rows took %d queries; want 4", retrieve)
+	}
 }
 
 // productPickSerializer names its fields, with a declared field among them,

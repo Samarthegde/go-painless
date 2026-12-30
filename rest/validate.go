@@ -45,7 +45,7 @@ func readData(req *http.Request) (any, error) {
 	}
 	if mediaType, _, err := mime.ParseMediaType(contentType); err != nil || mediaType != "application/json" {
 		return nil, APIError{Status: http.StatusUnsupportedMediaType,
-			Detail: fmt.Sprintf("Unsupported media type %q in request.", contentType)}
+			Detail: fmt.Sprintf("Unsupported media type \"%s\" in request.", contentType)}
 	}
 	if !utf8.Valid(body) {
 		return nil, parseError("invalid UTF-8")

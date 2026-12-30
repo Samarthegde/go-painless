@@ -344,9 +344,10 @@ func (p *serializerPlan) selectRelated() []string {
 func (p *serializerPlan) represent(r *Request, obj any) (object, error) {
 	v := reflect.ValueOf(obj).Elem()
 	out := make(object, 0, len(p.output))
+	fetched := map[string]reflect.Value{} // related rows the declared fields read
 	for _, o := range p.output {
 		if d := o.declared; d != nil {
-			val, err := d.value(r, v)
+			val, err := d.value(r, v, fetched)
 			if err != nil {
 				return nil, fmt.Errorf("painless: serializing %s's %s: %w", p.name, d.key, err)
 			}

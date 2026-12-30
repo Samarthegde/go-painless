@@ -33,6 +33,7 @@ func TestWriteError(t *testing.T) {
 		{"serializer messages", asSerializerError(ValidationError("Sold out.")), 400,
 			`{"non_field_errors": ["Sold out."]}`},
 		{"no message", ValidationError(), 400, `["Invalid input."]`},
+		{"field with an empty list", &ValidationErrors{Fields: map[string][]string{"price": nil}}, 400, `{"price": []}`},
 		{"field without a message", FieldError("price"), 400, `{"price": ["Invalid input."]}`},
 		{"serializer without a message", asSerializerError(&ValidationErrors{}), 400,
 			`{"non_field_errors": ["Invalid input."]}`},

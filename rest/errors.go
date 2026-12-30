@@ -75,7 +75,7 @@ func (e *ValidationErrors) body() any {
 	}
 	out := make(map[string][]string, len(e.Fields)+1)
 	for name, msgs := range e.Fields {
-		out[name] = slices.Clone(msgs)
+		out[name] = append([]string{}, msgs...) // [] rather than null, as DRF sends a field's list
 	}
 	if len(e.Messages) > 0 {
 		out[NonFieldErrors] = append(out[NonFieldErrors], e.Messages...)
