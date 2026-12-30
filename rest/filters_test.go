@@ -77,7 +77,7 @@ type defaultBackendsViewSet struct {
 //	Blue Shoe     red laces         30     0      false     a
 //	Red Hat       warm              20     5      true      b
 //	Shoe Rack     holds a red shoe  80     1      true      b
-//	Sale: 50% Off sale               5      9      true      b
+//	Sale: 50% Off sale              5      9      true      b
 //	500 Sign                        7      2      false     a
 type filterFixture struct {
 	db     painless.DB

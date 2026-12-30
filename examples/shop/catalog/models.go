@@ -34,7 +34,7 @@ type Product struct {
 	CreatedAt time.Time                     `painless:"auto_now_add"`
 	UpdatedAt time.Time                     `painless:"auto_now"`
 	Category  painless.ForeignKey[Category] `painless:"on_delete=protect"`
-	Tags      painless.ManyToMany[Tag]
+	Tags      painless.ManyToMany[Tag]      `painless:"blank"`
 }
 
 // Meta orders products newest first and indexes them by category.

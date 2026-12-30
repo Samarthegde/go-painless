@@ -1,6 +1,7 @@
 # go-painless
 
-A Django-style ORM and migrations for Go, on Postgres.
+A Django-style ORM and migrations for Go, on Postgres, and a Django REST framework–style API
+layer over them.
 
 If you know Django's models, `makemigrations` and QuerySets, you already know most of go-painless:
 
@@ -216,6 +217,292 @@ because category names are unique: the same error Django raises.
 (a pointer means nullable), then run `makemigrations` and `migrate` again. `makemigrations`
 writes `0002_product_note.go`.
 
+## API quick start
+
+`rest` is Django REST framework for go-painless models: serializers, viewsets, routers, pagination
+and filters, with DRF's URLs, status codes and messages. This continues the shop above, from its
+folder, and gives it a JSON API with a second app made by `startapp`.
+
+**9. Add the project's settings and URLs, and the `runserver` and `startapp` commands.** Like
+Django's `mysite/mysite/`, the project gets a package of its own, `shop/shop`.
+
+`shop/settings.go`, the project's `REST_FRAMEWORK`:
+
+```go
+package shop
+
+import "github.com/Samarthegde/go-painless/rest"
+
+// RestFramework is the project's REST_FRAMEWORK setting.
+var RestFramework = rest.Settings{
+    DefaultPaginationClass: rest.PageNumberPagination{PageSize: 20},
+    DefaultFilterBackends:  []rest.FilterBackend{rest.DjangoFilterBackend{}, rest.SearchFilter{}, rest.OrderingFilter{}},
+}
+```
+
+`shop/urls.go`, the project's `ROOT_URLCONF`, empty for now:
+
+```go
+package shop
+
+import "github.com/Samarthegde/go-painless/rest"
+
+// URLs is the project's ROOT_URLCONF. Apps are added in step 12.
+var URLs = rest.URLPatterns()
+```
+
+`cmd/manage/main.go` gains `rest.Commands`:
+
+```go
+package main
+
+import (
+    painless "github.com/Samarthegde/go-painless"
+    "github.com/Samarthegde/go-painless/rest"
+
+    "shop/catalog"
+    _ "shop/catalog/migrations"
+    "shop/shop"
+)
+
+func main() {
+    painless.Manage(
+        painless.App("catalog", catalog.Category{}, catalog.Product{}),
+        rest.Commands(shop.URLs, shop.RestFramework), // runserver and startapp
+    )
+}
+```
+
+**10. Make an app:**
+
+```sh
+go run ./cmd/manage startapp reviews
+```
+
+```
+Created the app reviews in reviews. Import "shop/reviews", then add it to Manage in cmd/manage/main.go:
+
+	painless.App("reviews", reviews.Models()...),
+
+and to URLPatterns in urls.go:
+
+	rest.Include("api/", reviews.URLs),
+```
+
+It writes `reviews/models.go`, `serializers.go`, `views.go` and `urls.go`, starters that compile.
+
+**11. Write the app**, as you would `models.py`, `serializers.py`, `views.py` and `urls.py`.
+
+`reviews/models.go`:
+
+```go
+// Package reviews is an app: its models, serializers, views and URLs, as
+// in a Django app.
+package reviews
+
+import (
+    painless "github.com/Samarthegde/go-painless"
+
+    "shop/catalog"
+)
+
+type Review struct {
+    painless.Model
+    Rating  int16                                `painless:"default=5"`
+    Text    string                               `painless:"text,blank"`
+    Product painless.ForeignKey[catalog.Product] `painless:"on_delete=cascade"`
+}
+
+// Models lists the app's models, for painless.App("reviews", reviews.Models()...)
+// in cmd/manage/main.go.
+func Models() []any {
+    return []any{Review{}}
+}
+```
+
+`reviews/serializers.go`, with a field read through the foreign key and a field validator:
+
+```go
+package reviews
+
+import "github.com/Samarthegde/go-painless/rest"
+
+// ReviewSerializer is serializers.ModelSerializer with
+// product_title = CharField(source="product.title", read_only=True).
+type ReviewSerializer struct {
+    rest.ModelSerializer[Review] `fields:"__all__"`
+    ProductTitle                 rest.CharField `source:"product.title" read_only:"true"`
+}
+
+// ValidateRating is validate_rating.
+func (*ReviewSerializer) ValidateRating(r *rest.Request, rating int16) int16 {
+    if rating < 1 || rating > 5 {
+        rest.Raise(rest.ValidationError("Rate from 1 to 5."))
+    }
+    return rating
+}
+```
+
+`reviews/views.go`. DRF's class attributes are the tag on the embedded `ModelViewSet`, and the
+ones that hold classes are fields:
+
+```go
+package reviews
+
+import "github.com/Samarthegde/go-painless/rest"
+
+// ReviewViewSet is viewsets.ModelViewSet with serializer_class,
+// filterset_fields and ordering_fields.
+type ReviewViewSet struct {
+    rest.ModelViewSet[Review] `filterset_fields:"product,rating" ordering_fields:"rating"`
+    SerializerClass           ReviewSerializer
+}
+```
+
+`reviews/urls.go`:
+
+```go
+package reviews
+
+import "github.com/Samarthegde/go-painless/rest"
+
+// URLs registers the app's viewsets, like the app's urls.py with a router.
+func URLs(router *rest.Router) {
+    router.Register("reviews", &ReviewViewSet{})
+}
+```
+
+The catalog app predates `startapp`, so give it a `catalog/urls.go` by hand. `rest.Resource`
+serves a model without a class of its own:
+
+```go
+package catalog
+
+import "github.com/Samarthegde/go-painless/rest"
+
+// URLs serves the catalog's models without classes of their own.
+func URLs(router *rest.Router) {
+    router.Register("categories", rest.Resource[Category]())
+    router.Register("products", rest.Resource[Product]())
+}
+```
+
+**12. Add the app** with the two lines `startapp` printed. `cmd/manage/main.go`:
+
+```go
+package main
+
+import (
+    painless "github.com/Samarthegde/go-painless"
+    "github.com/Samarthegde/go-painless/rest"
+
+    "shop/catalog"
+    _ "shop/catalog/migrations"
+    "shop/reviews"
+    "shop/shop"
+)
+
+func main() {
+    painless.Manage(
+        painless.App("catalog", catalog.Category{}, catalog.Product{}),
+        painless.App("reviews", reviews.Models()...),
+        rest.Commands(shop.URLs, shop.RestFramework), // runserver and startapp
+    )
+}
+```
+
+`shop/urls.go`, with both apps under `/api/`, so the API root lists both:
+
+```go
+package shop
+
+import (
+    "github.com/Samarthegde/go-painless/rest"
+
+    "shop/catalog"
+    "shop/reviews"
+)
+
+// URLs is the project's ROOT_URLCONF: both apps' APIs under /api/.
+var URLs = rest.URLPatterns(
+    rest.Include("api/", catalog.URLs),
+    rest.Include("api/", reviews.URLs),
+)
+```
+
+**13. Migrate**, adding the import `makemigrations` prints, as in step 5:
+
+```sh
+go run ./cmd/manage makemigrations
+```
+
+```
+Migrations for 'reviews':
+  reviews/migrations/0001_initial.go
+    - Create model Review
+Created the migrations package reviews/migrations. Add this import to manage.go, so migrate can find its migrations:
+
+	_ "shop/reviews/migrations"
+```
+
+```sh
+go run ./cmd/manage migrate
+```
+
+```
+Operations to perform:
+  Apply all migrations: catalog, reviews
+Running migrations:
+  Applying reviews.0001_initial... OK
+```
+
+**14. Serve it:**
+
+```sh
+go run ./cmd/manage runserver
+```
+
+```
+Performing system checks...
+
+System check identified no issues (0 silenced).
+Starting development server at http://127.0.0.1:8000/
+Quit the server with CONTROL-C.
+```
+
+In another terminal (Dune, product 1, is from step 7):
+
+```sh
+curl -s localhost:8000/api/
+```
+
+```
+{"categories":"http://localhost:8000/api/categories/","products":"http://localhost:8000/api/products/","reviews":"http://localhost:8000/api/reviews/"}
+```
+
+```sh
+curl -s -H 'Content-Type: application/json' -d '{"product": 1, "rating": 5, "text": "A classic."}' localhost:8000/api/reviews/
+curl -s -H 'Content-Type: application/json' -d '{"product": 1, "rating": 9}' localhost:8000/api/reviews/
+curl -s -H 'Content-Type: application/json' -d '{"product": 99}' localhost:8000/api/reviews/
+curl -s 'localhost:8000/api/reviews/?product=1'
+```
+
+```
+{"id":1,"product_title":"Dune","rating":5,"text":"A classic.","product":1}
+{"rating":["Rate from 1 to 5."]}
+{"product":["Invalid pk \"99\" - object does not exist."]}
+{"count":1,"next":null,"previous":null,"results":[{"id":1,"product_title":"Dune","rating":5,"text":"A classic.","product":1}]}
+```
+
+`runserver` checks the whole API before it serves, as Django's system checks do: a misspelt hook
+such as `PerfromCreate`, an unknown name in a tag, or a `source` that names no field stops it
+with `SystemCheckError` and the list of problems. It warns about unapplied migrations, as
+Django's does, and it doesn't reload when files change: stop it and run it again.
+
+To serve the API from gin, chi or plain `net/http` instead, `shop.URLs.Handler(db,
+shop.RestFramework)` returns an `http.Handler` and every configuration problem at once
+(with gin: `engine.Any("/api/*path", gin.WrapH(handler))`).
+
 ## The example shop
 
 [`examples/shop`](examples/shop) is a complete app: categories that nest, products, tags,
@@ -242,6 +529,19 @@ Fiction with its parent category, in one query: SelectRelated("category__parent"
 
 The demo deletes the shop's rows when it starts, so you can run it again.
 
+It serves its catalog as an API too, from [`catalog/serializers.go`](examples/shop/catalog/serializers.go),
+[`views.go`](examples/shop/catalog/views.go) and [`urls.go`](examples/shop/catalog/urls.go), with
+the project's [`urls.go`](examples/shop/urls.go) and [`settings.go`](examples/shop/settings.go):
+
+```sh
+go run ./examples/shop/cmd/manage runserver
+curl -s 'localhost:8000/api/products/?search=dune&ordering=price'
+```
+
+Products come 20 to a page, filter by `category` and `in_stock`, search by title and body, and
+order by `price`, `title` or `created_at`. `POST /api/products/{id}/sold_out/` is an extra
+action that marks one out of stock.
+
 ## Django → go-painless
 
 ### Models and fields
@@ -257,7 +557,8 @@ The demo deletes the shop's rows when it starts, so you can run it again.
 | `models.FloatField()` | `float64` (`float32` for `real`) |
 | `models.BooleanField()` | `bool` |
 | `models.DateTimeField()` | `time.Time` (`timestamptz`, returned in UTC) |
-| `null=True` | a pointer: `*string`, `*int64`, `*time.Time`, ... |
+| `models.DateField()` | `painless.Date` (`date`), such as `painless.Date{Year: 2026, Month: time.January, Day: 2}` or `painless.ParseDate("2026-01-02")` |
+| `null=True` | a pointer: `*string`, `*int64`, `*time.Time`, `*painless.Date`, ... |
 | `models.ForeignKey(Category, on_delete=models.PROTECT)` | `painless.ForeignKey[Category]` with `painless:"on_delete=protect"` |
 | `ForeignKey(..., null=True, on_delete=models.SET_NULL)` | `painless:"null,on_delete=set_null"` |
 | `on_delete=CASCADE / PROTECT / SET_NULL / RESTRICT / DO_NOTHING` | `cascade` / `protect` / `set_null` / `restrict` / `do_nothing` |
@@ -301,6 +602,8 @@ The demo deletes the shop's rows when it starts, so you can run it again.
 | `Product.objects.all()` | `painless.Objects[Product](db).All(ctx)` |
 | `.filter(price__gte=10)` | `.Filter("price__gte", 10)` |
 | `.exclude(title__icontains="old")` | `.Exclude("title__icontains", "old")` |
+| `.filter(Q(price__lt=10) \| Q(in_stock=False))` | `.Where(painless.Q("price__lt", 10).Or(painless.Q("in_stock", false)))` |
+| `Q(a) & Q(b)`, `~Q(a)` | `painless.And(a, b)` or `a.And(b)`, `painless.Not(a)` |
 | `.order_by("-price", "title")` | `.OrderBy("-price", "title")` |
 | `qs[40:60]` | `.Offset(40).Limit(20)` |
 | `.get(pk=5)` | `.Get(ctx, "id", 5)` (`"pk"` works too) |
@@ -340,6 +643,56 @@ in the `contains` family match literally. A misspelt field gives Django's messag
 Pass `tx` to the QuerySets and saves inside the function: the pool and the transaction are both
 a `painless.DB`.
 
+## Django REST framework → go-painless
+
+### Serializers
+
+| DRF | go-painless `rest` |
+|---|---|
+| `class ProductSerializer(serializers.ModelSerializer)` with `class Meta: model = Product; fields = "__all__"` | ``type ProductSerializer struct { rest.ModelSerializer[Product] `fields:"__all__"` }`` |
+| `Meta.exclude`, `read_only_fields`, write-only `extra_kwargs` | tags `exclude:"..."`, `read_only_fields:"..."`, `write_only_fields:"..."` |
+| `category_name = serializers.CharField(source="category.name", read_only=True)` | ``CategoryName rest.CharField `source:"category.name" read_only:"true"` ``; also `IntegerField`, `FloatField`, `BooleanField`, `DateTimeField`, `DateField`, `PrimaryKeyRelatedField` |
+| `def validate_title(self, value)` | `func (*ProductSerializer) ValidateTitle(r *rest.Request, title string) string` |
+| `def validate(self, attrs)` | `func (*ProductSerializer) Validate(r *rest.Request, p *Product)` |
+| `raise serializers.ValidationError("No shouting.")` | `rest.Raise(rest.ValidationError("No shouting."))`, or `rest.FieldError("title", "...")` |
+| a plain `serializers.Serializer` | a type implementing `rest.Serializer[T]`: `ToRepresentation(r, obj) any` and `ToInternal(r, obj)` |
+
+### Views, routers and URLs
+
+| DRF | go-painless `rest` |
+|---|---|
+| `class ProductViewSet(viewsets.ModelViewSet)` | `type ProductViewSet struct { rest.ModelViewSet[Product] }` (`rest.ReadOnlyModelViewSet[T]` for read-only) |
+| `serializer_class = ProductSerializer` | a field: `SerializerClass ProductSerializer` |
+| `lookup_field = "slug"`, `http_method_names = ["get", "post"]` | tags `lookup_field:"slug" http_method_names:"get,post"` |
+| `get_queryset`, `get_serializer`, `get_object`, `perform_create`, `perform_update`, `perform_destroy` | methods `GetQueryset`, `GetSerializer`, `GetObject`, `PerformCreate`, `PerformUpdate`, `PerformDestroy` |
+| `super().get_queryset()` | `v.ModelViewSet.GetQueryset(r)` |
+| `@action(detail=True, methods=["post"])` on `publish` | ``_ rest.Action `action:"Publish" detail:"true" methods:"post"` `` and a method `Publish(r *rest.Request) rest.Response` |
+| `self.request.data`, `request.query_params`, `self.action`, `self.kwargs` | `r.Data`, `r.QueryParams`, `r.Action`, `r.Kwargs` |
+| `Response(data, status=201)` | `rest.Response{Data: data, Status: 201}` |
+| `raise NotFound()`, `raise APIException(...)` | `rest.Raise(rest.NotFound())`, `rest.Raise(rest.APIError{Status: 409, Detail: "..."})` |
+| `router = DefaultRouter(); router.register("products", ProductViewSet)` | `router.Register("products", &ProductViewSet{})` in the app's `func URLs(router *rest.Router)` |
+| `path("api/", include("catalog.urls"))` in `urls.py` | `rest.Include("api/", catalog.URLs)` in `rest.URLPatterns(...)` |
+| `REST_FRAMEWORK = {...}` | `rest.Settings{DefaultPaginationClass: ..., DefaultFilterBackends: ...}` |
+| `python manage.py runserver [addr]`, `startapp blog` | `go run ./cmd/manage runserver [addr]`, `startapp blog` |
+
+### Pagination and filters
+
+| DRF | go-painless `rest` |
+|---|---|
+| `PageNumberPagination` with `PAGE_SIZE = 20` | `rest.PageNumberPagination{PageSize: 20}` (`PageSizeQueryParam`, `MaxPageSize`) |
+| `LimitOffsetPagination` | `rest.LimitOffsetPagination{DefaultLimit: 20, MaxLimit: 100}` |
+| `pagination_class = PageNumberPagination` with `page_size = 50` | ``PaginationClass rest.PageNumberPagination `page_size:"50"` `` |
+| `filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]` | `FilterBackends struct{ rest.DjangoFilterBackend; rest.SearchFilter; rest.OrderingFilter }` |
+| `filterset_fields`, `search_fields`, `ordering_fields`, `ordering` | tags on the embedded `ModelViewSet`: `filterset_fields:"category,in_stock" search_fields:"title,body"` ... |
+| `?page=2`, `?limit=10&offset=20`, `?in_stock=true`, `?search=red shoe`, `?ordering=-price` | the same query parameters, the same `{"count", "next", "previous", "results"}` |
+
+### Responses
+
+Status codes and bodies are DRF 3.18's: `400 {"title": ["This field is required."]}`,
+`404 {"detail": "No Product matches the given query."}`, `405 {"detail": "Method \"PATCH\" not
+allowed."}`, `415`, a trailing-slash redirect, and `500 {"detail": "A server error occurred."}`
+with the details in the log only. A delete that a `protect` foreign key refuses is `409`.
+
 ## Things that work differently
 
 - **Related objects load explicitly.** Go has no hidden attribute access, so `p.Category.Get()`
@@ -355,9 +708,33 @@ a `painless.DB`.
 - **Data migrations use today's structs.** Django gives `RunPython` historical models;
   go-painless can't, so a `RunGo` that uses your model structs can break when they change. Use
   `RunSQL`, or raw SQL inside `RunGo`, in data migrations.
-- **Not there yet:** lookups across relations (`category__name`), `Q` objects, `F`
+- **Not there yet:** lookups across relations (`category__name`), `Q` inside `Exclude`, `F`
   expressions, aggregates, `values()`, `distinct`, reverse relations (`product_set`),
   one-to-one fields, signals, other databases, and field types beyond those above.
+
+And in `rest`, compared with DRF:
+
+- **Class attributes are struct tags and fields.** `class Meta` is the tag on the embedded
+  `ModelSerializer`, a viewset's options are the tag on its `ModelViewSet`, and attributes that
+  hold classes (`SerializerClass`, `PaginationClass`, `FilterBackends`) are fields.
+  `FilterBackends` is a struct of embedded backends, standing in for DRF's list.
+- **Overrides work because `Register` takes a pointer.** Go's embedding doesn't call the outer
+  type's methods by itself, so `Register` ties the embedded `ModelViewSet` back to your viewset.
+  Defaults then call your overrides, and `v.ModelViewSet.X(r)` is `super()`. One viewset value
+  serves every request, so keep per-request state in the `Request`.
+- **Errors are raised.** `rest.Raise`, `rest.Check`, `rest.Must`, `rest.Save` and `rest.Delete`
+  panic with a value the router recovers and answers, as DRF answers exceptions. A raise in a
+  goroutine your hook starts is not recovered and crashes the program.
+- **Mistakes are found at startup.** `runserver` and `Handler` check every serializer, viewset,
+  tag and hook signature, and report all the problems at once.
+- **Declared fields are read-only** for now, and their JSON key is the Go name in snake_case,
+  or a `name:"..."` tag.
+- **Numbers print as Go prints them:** a float field holding 25 is `25`, where Python prints
+  `25.0`.
+- **Not there yet:** authentication, permissions and throttling (wrap the handler in your own
+  middleware, and read what it puts in `r.Context()`), the browsable API, nested serializers,
+  writable declared fields, `SerializerMethodField`, `CursorPagination`, SearchFilter's `^`,
+  `=`, `@` and `$` prefixes, and lookups across relations in filters.
 
 ## Development
 

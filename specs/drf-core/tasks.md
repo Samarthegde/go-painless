@@ -65,9 +65,9 @@ the spec and accepted on 2026-12-30).
 
 ### Phase 7: The example shop serves an API, and the docs explain it
 
-- [ ] T11: The example shop in Django's layout (`catalog/serializers.go`, `views.go`, `urls.go`; the project's `urls.go` and `settings.go`; `rest.Commands` in its manage.go) with a smoke test, and the README's quick start (`startapp` to `runserver`), DRF → go-painless table and differences from DRF (AC11)
+- [x] T11: The example shop in Django's layout (`catalog/serializers.go`, `views.go`, `urls.go`; the project's `urls.go` and `settings.go`; `rest.Commands` in its manage.go) with a smoke test, and the README's quick start (`startapp` to `runserver`), DRF → go-painless table and differences from DRF (AC11)
   - Files: examples/shop/catalog/models.go, examples/shop/catalog/serializers.go, examples/shop/catalog/views.go, examples/shop/catalog/urls.go, examples/shop/urls.go, examples/shop/settings.go, examples/shop/cmd/manage/main.go, examples/shop/api_test.go, README.md
-- [ ] T12: AGENTS.md lists the `rest` package and the new commands that were actually run (AC11)
+- [x] T12: AGENTS.md lists the `rest` package and the new commands that were actually run (AC11)
   - Files: AGENTS.md
 
 ## Results
@@ -101,6 +101,8 @@ rejected as reading like Go.)
 - Phase 5 (T18, T19): `painless.Date` fields through migrate and the API (`listed_on`,
   `sale_ends`), DRF's date format error, and declared `CategoryName`/`ParentName` fields in
   create and list. You said continue on 2026-12-30 without trying it.
+- Phase 6 (T8, T9, T10): pagination envelopes and links, `?search=`, `?ordering=`,
+  `?category=` and their errors over HTTP. You said continue on 2026-12-30 without trying it.
 
 ## Explained by you
 
