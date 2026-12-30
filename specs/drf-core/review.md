@@ -1,39 +1,37 @@
-<!-- Written by Blueprint from the reviewer's report on 2026-12-30 18:19. Editing this file changes nothing. -->
+<!-- Written by Blueprint from the reviewer's report on 2026-12-30 18:28. Editing this file changes nothing. -->
 
 # Review: drf-core
 
-I reviewed the whole branch at 8141c6f, mostly the latest commit. That commit acts on the last review: it fixes PATCH in the `Serializer` example, writes the URL functions inline, replaces `ExampleResponse` with a `Restock` action, and rewraps a doc comment. I changed no repository files.
+I reviewed the whole branch at 0cb65d1, mostly that latest commit. It acts on the last review's Should fix: the `Serializer` example now refuses an empty name and one over 200 characters, and the `Serializer` doc comment gains a sentence about tag checks. I changed no repository files.
 
 **What I ran:**
 - `go vet ./... && test -z "$(gofmt -l .)"` is clean.
-- `go test -race -count=1 ./...` passes in every package.
-- The examples have no `// Output:` line, so they compile but never run. I ran them myself with a throwaway test loaded through `go test -overlay`. It is /tmp/claude-1000/s/839016239400/scratchpad/ov8/probe_test.go. It builds `ExampleURLPatterns`' configuration over a real table and sends requests:
-  - `GET /api/` lists `books` and `catalog`.
-  - `POST {"name":"Dune"}` gives 201, and `POST {}` gives 400 `{"name":["This field is required."]}`.
-  - `PATCH {}` gives 200 with nothing changed, and `PUT {}` gives 400.
-  - `POST /api/books/1/restock/` gives 202 `{"id":1,"status":"restock queued"}`, and `/99/restock/` gives 404 `No Book matches the given query.`.
-  - `POST /api/catalog/` gives 405.
-
-  So the last review's Must fix (PATCH) is really fixed, and both examples pass the startup checks.
-- I checked that nothing still refers to the deleted `ExampleResponse`, `libraryURLs` or `catalogURLs`. The `catalogURLs` in `urls_test.go` is a separate test helper. `go doc` for `Response`, `Request.Decode` and `URLPatterns` now points at the examples.
+- `go test -race -count=1 ./...` passes in every package, and the working tree is clean.
+- The examples have no `// Output:` line, so they never run under `go test`. I ran `ExampleURLPatterns`' configuration over a real table with a throwaway test loaded through `-overlay`, at /tmp/claude-1000/s/839016239400/scratchpad/ov9/probe_test.go. The new checks work:
+  - 200 two-byte characters give 201, and 201 of them give 400 "Ensure this field has no more than 200 characters.". So counting runes is right.
+  - The probe also found the gaps listed below.
 
 ## Must fix
-None
+- /mnt/nvme0n1p2/oss/go-painless/rest/serializer.go:72-75: the new doc sentence is wrong about `unique`. It says a hand-written serializer gets none of the tag checks, "unique" included, and that "a value the column refuses is a 500".
+  - **What really happens:** `resource.answer` → `uniqueError` (rest/viewset.go:395, 615-631) runs for every serializer. A duplicate on a unique field is still a 400 under the model's field name. The project's own test proves it: /mnt/nvme0n1p2/oss/go-painless/rest/custom_test.go:101-102 expects `{"title": ["product with this title already exists."]}` from the hand-written `productOut`.
+  - **Why it matters:** this sentence is the whole point of the commit, and it contradicts the test suite in a public doc comment. It also hides the thing a user really needs to know: the unique error comes back under the model's key (`title`), not the serializer's own key (`name`).
+  - **Fix:** say what is true. Something like: "It gets none of the checks a ModelSerializer makes from the model's tags before saving (blank, max_length, unique), so it makes its own. A value the column refuses is a 500, except a unique violation, which is a 400 under the model's field name." While you are there, "answered as from any hook" is not exact either. `customWriter.write` (rest/viewset.go:516-523) puts plain messages under `non_field_errors`, where a `PerformCreate` raise gives a bare list. Say "under non_field_errors, as from Validate".
 
 ## Should fix
-- /mnt/nvme0n1p2/oss/go-painless/rest/example_serializer_test.go:44-46: the PATCH fix dropped the old check that refused an empty name. The example's `ToInternal` now stores whatever name is sent.
-  - `{"name": ""}` gives 201 and saves an empty title, although `Book.Title` has no `blank`. A ModelSerializer, or the example before this commit, would answer 400 "This field may not be blank.".
-  - A 201-character name gives `500 {"detail":"A server error occurred."}`, because Postgres refuses it (`value too long for type character varying(200)`). I saw both in the probe.
-  - **Why it matters:** this is the only example `go doc` shows for `rest.Serializer`, so users will copy it. The `Serializer` doc comment (/mnt/nvme0n1p2/oss/go-painless/rest/serializer.go:68-72) never says that a hand-written serializer gets none of the model's `painless` tag checks (`blank`, `max_length`, the unique checks made before saving).
-  - **Fix:**
-    - In the `case in.Name != nil` branch, raise `rest.FieldError("name", "This field may not be blank.")` when `*in.Name == ""`, as DRF's `CharField` does.
-    - Add one sentence to the `Serializer` doc: a hand-written serializer must check what the model's tags would (`blank`, `max_length`), because a value the column refuses is a 500.
+- /mnt/nvme0n1p2/oss/go-painless/rest/example_serializer_test.go:39-41, 51-56: the comment says `ToInternal` "checks what Book's tags would", but it does not yet do what DRF's `CharField` or this project's `stringValue` (/mnt/nvme0n1p2/oss/go-painless/rest/fields.go:193-215) do. I saw each of these in the probe:
+  - `{"name": "   "}` gives 201 and stores three spaces. `{"name": "  Dune  "}` is stored untrimmed. DRF trims (`trim_whitespace=True`) and answers "This field may not be blank.", and so does the ModelSerializer here.
+  - `{"name": "a\u0000b"}` gives `500 {"detail":"A server error occurred."}`, because Postgres refuses NUL bytes. That is exactly the 500 the new doc sentence warns about. `stringValue` refuses NUL for this reason.
+  - `{"name": null}` gives "This field is required." on POST, and on PATCH it is silently ignored with 200. DRF answers "This field may not be null." in both cases.
+  - **Why it matters:** this is the only `rest.Serializer` example `go doc` shows, and the comment tells users it is the model to copy.
+  - **Fix:** trim with `strings.TrimSpace` before the blank and length checks, and store the trimmed value. Refuse a string containing `\x00` with DRF's "Null characters are not allowed.". Or, if the example should stay short, change the comment to "checks blank and max_length" and drop the claim that it matches the tags.
+- /mnt/nvme0n1p2/oss/go-painless/rest/example_serializer_test.go:50: `case in.Name == nil:` is an empty case that only exists to fall out of the switch. A reader can easily take it for a mistake. Either add a short comment (`// PATCH without name: keep the title`), or write the checks as `if in.Name == nil { if r.Action != "partial_update" { Raise(...) }; return }` followed by plain `if` checks. The second form also makes the trimming fix above easier to add.
+- /mnt/nvme0n1p2/oss/go-painless/rest/example_serializer_test.go:53-54: the limit 200 appears twice in the code and once in the comment, apart from the `max_length=200` tag on line 18. Use a named constant (`const maxTitle = 200`) for the check and the message, so the example does not teach users to copy magic numbers.
 
 ## Done well
-- The PATCH fix matches the project's own test serializer (/mnt/nvme0n1p2/oss/go-painless/rest/custom_test.go:33-44): a `*string` field, and the field is required only when `r.Action != "partial_update"`. The comment on `ToInternal` explains why.
-- `ExampleResponse` only printed a struct literal. The `Restock` action that replaces it really shows how `rest.Response` is used: the `_ rest.Action` tag, `v.GetObject(r)`, and `Status: http.StatusAccepted`. I confirmed it gives 202, and 404 for a missing id.
-- `ExampleURLPatterns` now shows an app's URLs function inline and calls `painless.Setup` before `Handler`, so the program would work as written. Its handler serves both apps under one API root.
+- Counting with `utf8.RuneCountInString` matches DRF's character-based `max_length` and the library's own `stringValue`. The probe confirmed that 200 multi-byte characters are accepted and 201 are refused.
+- The messages are DRF's exact strings, and `FieldError("name", ...)` uses the serializer's own JSON key rather than the model's `title`, which is right for a hand-written serializer.
+- The required-on-create, optional-on-PATCH logic from the previous fix is kept, and still matches the test serializer in /mnt/nvme0n1p2/oss/go-painless/rest/custom_test.go:30-44.
 
-Verdict: Ready
+Verdict: Changes needed
 
-The one Should fix improves the example and the `Serializer` doc comment and does not change library behaviour. No acceptance criterion is affected, so it does not block the merge.
+The one Must fix is a doc comment that contradicts the library's behaviour and its own test. No library code or acceptance criterion is affected, and fixing it means rewording one sentence.

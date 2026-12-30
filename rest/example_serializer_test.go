@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"unicode/utf8"
 
 	painless "github.com/Samarthegde/go-painless"
@@ -34,27 +35,36 @@ func (BookOut) ToRepresentation(r *rest.Request, b *Book) any {
 	return bookJSON{ID: b.ID, Name: b.Title, DisplayPrice: fmt.Sprintf("$%.2f", b.Price)}
 }
 
+// maxTitle is Book.Title's max_length.
+const maxTitle = 200
+
 // ToInternal is DRF's to_internal_value: it reads the body with Decode and
 // raises DRF's errors. A partial update (PATCH) may leave name out, so the
-// field is a pointer and is required only otherwise. It checks what Book's
-// tags would, as a hand-written serializer must: Title is neither blank nor
-// longer than 200 characters.
+// field is a pointer and is required only otherwise. Like DRF's CharField,
+// it trims the name and refuses one that is blank, longer than maxTitle or
+// holding a NUL, which Book's tags and Postgres would refuse.
 func (BookOut) ToInternal(r *rest.Request, b *Book) {
 	var in struct {
 		Name *string `json:"name"`
 	}
 	r.Decode(&in)
-	switch {
-	case in.Name == nil && r.Action != "partial_update":
-		rest.Raise(rest.FieldError("name", "This field is required."))
-	case in.Name == nil:
-	case *in.Name == "":
-		rest.Raise(rest.FieldError("name", "This field may not be blank."))
-	case utf8.RuneCountInString(*in.Name) > 200:
-		rest.Raise(rest.FieldError("name", "Ensure this field has no more than 200 characters."))
-	default:
-		b.Title = *in.Name
+	if in.Name == nil {
+		if r.Action != "partial_update" {
+			rest.Raise(rest.FieldError("name", "This field is required."))
+		}
+		return // a PATCH without name keeps the title
 	}
+	name := strings.TrimSpace(*in.Name)
+	if name == "" {
+		rest.Raise(rest.FieldError("name", "This field may not be blank."))
+	}
+	if utf8.RuneCountInString(name) > maxTitle {
+		rest.Raise(rest.FieldError("name", fmt.Sprintf("Ensure this field has no more than %d characters.", maxTitle)))
+	}
+	if strings.ContainsRune(name, 0) {
+		rest.Raise(rest.FieldError("name", "Null characters are not allowed."))
+	}
+	b.Title = name
 }
 
 // BookViewSet serves books with BookOut, and a Restock action at
