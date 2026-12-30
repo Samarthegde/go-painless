@@ -72,6 +72,17 @@ func (qs *QuerySet[T]) Ordered() bool {
 	return err == nil && len(m.Ordering) > 0
 }
 
+// OrderedBy returns the fields OrderBy was given and true, or nil and false
+// when OrderBy was not called, so the model's Meta ordering applies. Code
+// built on QuerySets, such as a REST layer's default ordering, uses it to
+// leave an explicit order alone.
+func (qs *QuerySet[T]) OrderedBy() ([]string, bool) {
+	if !qs.q.ordered {
+		return nil, false
+	}
+	return append([]string{}, qs.q.ordering...), true
+}
+
 // Limit keeps at most n rows, like the end of a Django slice.
 func (qs *QuerySet[T]) Limit(n int) *QuerySet[T] {
 	return qs.with(func(q *query) { q.limit, q.limited = n, true })

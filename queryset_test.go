@@ -55,6 +55,32 @@ func TestOrdered(t *testing.T) {
 	}
 }
 
+func TestOrderedBy(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		qs       *QuerySet[Product]
+		fields   []string
+		explicit bool
+	}{
+		{"Meta ordering only", Objects[Product](nil).Filter("price__gt", 1), nil, false},
+		{"OrderBy", Objects[Product](nil).OrderBy("-price", "title"), []string{"-price", "title"}, true},
+		{"OrderBy()", Objects[Product](nil).OrderBy(), []string{}, true},
+		{"the last OrderBy", Objects[Product](nil).OrderBy("title").OrderBy("price"), []string{"price"}, true},
+	} {
+		fields, explicit := tc.qs.OrderedBy()
+		if !slices.Equal(fields, tc.fields) || explicit != tc.explicit || (fields == nil) != (tc.fields == nil) {
+			t.Errorf("%s: OrderedBy() = %q, %v; want %q, %v", tc.name, fields, explicit, tc.fields, tc.explicit)
+		}
+	}
+	// The fields returned are a copy.
+	qs := Objects[Product](nil).OrderBy("title")
+	fields, _ := qs.OrderedBy()
+	fields[0] = "price"
+	if again, _ := qs.OrderedBy(); again[0] != "title" {
+		t.Errorf("changing OrderedBy's result changed the QuerySet: %q", again)
+	}
+}
+
 func TestReusingABaseQuerySet(t *testing.T) {
 	db := testDB(t)
 	seed(t, db)

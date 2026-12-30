@@ -116,6 +116,7 @@ func TestValidTagsPassTheChecks(t *testing.T) {
 		methods:         map[string]bool{"GET": true, "POST": true},
 		filtersetFields: []string{"category", "in_stock"},
 		searchFields:    []string{"title", "body"},
+		orderingAll:     true, // ordering_fields:"__all__"
 		ordering:        []string{"-created_at", "title"},
 	}
 	if !reflect.DeepEqual(res.opts, want) {

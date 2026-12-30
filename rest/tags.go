@@ -161,7 +161,8 @@ type viewOptions struct {
 	methods         map[string]bool
 	filtersetFields []string
 	searchFields    []string
-	orderingFields  []string // nil for any field the serializer outputs
+	orderingFields  []string // nil for the default, or for __all__
+	orderingAll     bool     // ordering_fields is __all__: every model field
 	ordering        []string // field names, each with an optional - for descending order
 }
 
@@ -192,7 +193,8 @@ func viewSetOptions(name string, t reflect.Type, info *painless.ModelInfo) (view
 	opts.searchFields = splitList(values["search_fields"])
 	_, ps = fieldNames(name, "search_fields", opts.searchFields, info)
 	problems = append(problems, ps...)
-	if v, ok := values["ordering_fields"]; ok && strings.TrimSpace(v) != allFieldsName {
+	opts.orderingAll = strings.TrimSpace(values["ordering_fields"]) == allFieldsName
+	if v, ok := values["ordering_fields"]; ok && !opts.orderingAll {
 		opts.orderingFields = splitList(v)
 		_, ps = fieldNames(name, "ordering_fields", opts.orderingFields, info)
 		problems = append(problems, ps...)

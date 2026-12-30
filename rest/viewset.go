@@ -109,7 +109,7 @@ func (v *ModelViewSet[T]) GetObject(r *Request) *T {
 	if !ok {
 		Raise(NotFound())
 	}
-	obj, err := res.hooks.GetQueryset(r).Get(r.Context(), res.lookup.Name, value)
+	obj, err := res.filterQueryset(r, res.hooks.GetQueryset(r)).Get(r.Context(), res.lookup.Name, value)
 	if errors.Is(err, painless.ErrDoesNotExist) {
 		Raise(APIError{Status: http.StatusNotFound, Detail: fmt.Sprintf("No %s matches the given query.", res.info.Name)})
 	}
@@ -211,8 +211,10 @@ type resource[T any] struct {
 	info       *painless.ModelInfo
 	opts       viewOptions // from the tag, with Allow applied
 	actions    []extraAction
-	serializer any       // SerializerClass, or one of every field
-	paginator  Paginator // PaginationClass, or Settings.DefaultPaginationClass; nil lists every row
+	serializer any             // SerializerClass, or one of every field
+	paginator  Paginator       // PaginationClass, or Settings.DefaultPaginationClass; nil lists every row
+	backends   []FilterBackend // FilterBackends, or Settings.DefaultFilterBackends
+	view       *View           // what the backends read
 	lookup     *painless.Field
 	readOnly   bool
 }
@@ -254,6 +256,11 @@ func (v *ModelViewSet[T]) bind(outer any, prefix string, options []Option, setti
 	problems = append(problems, serializerProblems...)
 	res.paginator, ps = paginationClass(name, outer, settings.DefaultPaginationClass)
 	problems = append(problems, ps...)
+	res.backends, ps = filterBackends(name, outer, settings.DefaultFilterBackends)
+	problems = append(problems, ps...)
+	if len(serializerProblems) == 0 {
+		res.view = newView(info, res.opts, res.serializer)
+	}
 	switch f := info.Field(res.opts.lookupField); {
 	case f == nil:
 		problems = append(problems, problem{name, fmt.Sprintf(
@@ -389,12 +396,31 @@ func (res *resource[T]) answer(err error) error {
 	return clientError(res.uniqueError(err))
 }
 
-// list serves GET on the list URL: the rows of GetQueryset, in its order,
-// or by primary key when it has none, so pages are stable. With a
-// paginator, it serves the page the request asks for.
+// filterQueryset runs the viewset's filter backends on qs, in order, like
+// DRF's filter_queryset.
+func (res *resource[T]) filterQueryset(r *Request, qs QuerySet[T]) QuerySet[T] {
+	for _, b := range res.backends {
+		f := b.FilterQueryset(r, res.view)
+		qs = qs.Where(f.Where)
+		if f.OrderBy != nil {
+			qs = qs.OrderBy(f.OrderBy...)
+		}
+	}
+	return qs
+}
+
+// list serves GET on the list URL: the rows of GetQueryset, filtered by the
+// backends. They come in the order of the backends, else of GetQueryset's
+// own OrderBy, else of the ordering tag, else of the model's Meta, else of
+// the primary key, so pages are stable. With a paginator, it serves the
+// page the request asks for.
 func (res *resource[T]) list(r *Request) any {
 	s := res.serializerFor(r)
 	qs := res.hooks.GetQueryset(r)
+	if _, explicit := qs.OrderedBy(); !explicit && len(res.opts.ordering) > 0 {
+		qs = qs.OrderBy(res.opts.ordering...)
+	}
+	qs = res.filterQueryset(r, qs)
 	if !qs.Ordered() {
 		qs = qs.OrderBy("id")
 	}

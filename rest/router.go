@@ -28,6 +28,12 @@ type Settings struct {
 	// &rest.PageNumberPagination{PageSize: 20}. A viewset's PaginationClass
 	// field replaces it. Without one, lists are not paginated.
 	DefaultPaginationClass Paginator
+	// DefaultFilterBackends filter every viewset's lists, in order, like
+	// DRF's DEFAULT_FILTER_BACKENDS, such as
+	// []rest.FilterBackend{rest.DjangoFilterBackend{}, rest.SearchFilter{}}.
+	// A viewset's FilterBackends field replaces them. Without them, lists
+	// are not filtered.
+	DefaultFilterBackends []FilterBackend
 	// Logger records server errors, whose details never reach the client.
 	// Without one, slog.Default() is used.
 	Logger *slog.Logger

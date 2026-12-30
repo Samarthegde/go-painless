@@ -61,7 +61,7 @@ type PageNumberPagination struct {
 func (p PageNumberPagination) PaginateQueryset(r *Request, count func() int) *Page {
 	size := p.PageSize
 	if p.PageSizeQueryParam != "" {
-		if n, ok := positiveInt(r.QueryParams.Get(p.PageSizeQueryParam), true, p.MaxPageSize); ok {
+		if n, ok := positiveInt(queryParam(r, p.PageSizeQueryParam), true, p.MaxPageSize); ok {
 			size = n
 		}
 	}
@@ -76,7 +76,7 @@ func (p PageNumberPagination) PaginateQueryset(r *Request, count func() int) *Pa
 	// Like Django's Paginator, an empty list still has one, empty, page.
 	pages := (max(total, 1) + size - 1) / size
 	number := pages
-	if raw := r.QueryParams.Get(param); raw != "last" {
+	if raw := queryParam(r, param); raw != "last" {
 		number = 1
 		if raw != "" {
 			n, ok := pythonInt(raw)
@@ -131,14 +131,14 @@ func (p LimitOffsetPagination) PaginateQueryset(r *Request, count func() int) *P
 	if offsetParam == "" {
 		offsetParam = "offset"
 	}
-	limit, ok := positiveInt(r.QueryParams.Get(limitParam), true, p.MaxLimit)
+	limit, ok := positiveInt(queryParam(r, limitParam), true, p.MaxLimit)
 	if !ok {
 		limit = p.DefaultLimit
 	}
 	if limit <= 0 {
 		return nil
 	}
-	offset, ok := positiveInt(r.QueryParams.Get(offsetParam), false, 0)
+	offset, ok := positiveInt(queryParam(r, offsetParam), false, 0)
 	if !ok {
 		offset = 0
 	}

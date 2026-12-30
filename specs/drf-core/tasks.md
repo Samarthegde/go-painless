@@ -60,8 +60,8 @@ the spec and accepted on 2026-12-30).
   - Files: q.go, q_test.go, queryset.go, sqlbuild.go, lookups.go
 - [x] T9: `PageNumberPagination` and `LimitOffsetPagination` with DRF's envelope, links and parameter handling; `Settings.DefaultPaginationClass` and the viewset's `PaginationClass` field with its tags (AC9)
   - Files: rest/pagination.go, rest/viewset.go, rest/router.go, rest/tags.go, rest/pagination_test.go
-- [ ] T10: `DjangoFilterBackend`, `SearchFilter` (DRF's term splitting, AND of ORs through `Q`) and `OrderingFilter`, reading the viewset's filter tags; `Settings.DefaultFilterBackends` and the viewset's `FilterBackends` field; the `ordering` tag ordering lists (AC10)
-  - Files: rest/filters.go, rest/viewset.go, rest/tags.go, rest/filters_test.go, rest/router.go, queryset.go, queryset_test.go
+- [x] T10: `DjangoFilterBackend`, `SearchFilter` (DRF's term splitting, AND of ORs through `Q`) and `OrderingFilter`, reading the viewset's filter tags; `Settings.DefaultFilterBackends` and the viewset's `FilterBackends` field; the `ordering` tag ordering lists (AC10)
+  - Files: rest/filters.go, rest/viewset.go, rest/tags.go, rest/filters_test.go, rest/router.go, rest/pagination.go, rest/tags_test.go, queryset.go, queryset_test.go
 
 ### Phase 7: The example shop serves an API, and the docs explain it
 
