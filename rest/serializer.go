@@ -51,10 +51,14 @@ const allFieldsName = "__all__"
 // serializer writes, names that look like misspelled hooks, and mistakes in
 // the tag.
 //
+// Read-only declared fields, such as
+// CategoryName rest.CharField `source:"category.name" read_only:"true"`,
+// add keys that read through foreign keys; see CharField.
+//
 // Its JSON keys are the field names. A foreign key is its related id and a
-// many-to-many field a list of ids, like DRF's PrimaryKeyRelatedField, and
-// a datetime is ISO 8601 in UTC, as DRF prints it. A serializer keeps no
-// state: one value serves every request.
+// many-to-many field a list of ids, like DRF's PrimaryKeyRelatedField, a
+// datetime is ISO 8601 in UTC and a date YYYY-MM-DD, as DRF prints them. A
+// serializer keeps no state: one value serves every request.
 type ModelSerializer[T any] struct{}
 
 // modelInfo returns T's field information, and marks ModelSerializer and the
@@ -128,8 +132,16 @@ type serializerField struct {
 type serializerPlan struct {
 	name     string // the serializer's type name, for messages
 	info     *painless.ModelInfo
-	fields   []serializerField // in output order
+	fields   []serializerField // the model fields it reads or writes, in output order
+	output   []outputItem      // what it outputs, in order
 	validate bool              // the serializer has a Validate method
+}
+
+// outputItem is one key of a serializer's output: a declared field, or else
+// the model field at an index of the plan's fields.
+type outputItem struct {
+	declared *declaredSpec
+	field    int
 }
 
 // plans caches a plan per serializer type, for the serializers GetSerializer
@@ -179,6 +191,14 @@ func newPlan(name string, s modelSerializer) (*serializerPlan, []problem) {
 	report := func(format string, args ...any) {
 		problems = append(problems, problem{name, fmt.Sprintf(format, args...)})
 	}
+	declared, ps := declaredFields(name, t, info)
+	problems = append(problems, ps...)
+	declaredByKey := map[string]*declaredSpec{}
+	for _, d := range declared {
+		declaredByKey[d.key] = d
+	}
+	isModelName := func(n string) bool { return declaredByKey[n] == nil }
+
 	fieldsList, hasFields := values["fields"]
 	fields := splitList(fieldsList)
 	useAll := !hasFields || slices.Equal(fields, []string{allFieldsName})
@@ -192,16 +212,40 @@ func newPlan(name string, s modelSerializer) (*serializerPlan, []problem) {
 	if hasFields && len(excludeList) > 0 {
 		report("Cannot set both 'fields' and 'exclude' options on serializer %s.", name)
 	}
+	for _, n := range excludeList {
+		if !isModelName(n) {
+			report("Cannot both declare the field '%s' and include it in the %s 'exclude' option. Remove the field.", n, name)
+		}
+	}
 	names := slices.DeleteFunc(slices.Clone(fields), func(n string) bool { return n == allFieldsName })
-	_, ps := fieldNames(name, "fields", names, info)
+	_, ps = fieldNames(name, "fields", slices.DeleteFunc(slices.Clone(names), func(n string) bool { return !isModelName(n) }), info)
 	problems = append(problems, ps...)
-	exclude, ps := fieldNames(name, "exclude", excludeList, info)
+	exclude, ps := fieldNames(name, "exclude", slices.DeleteFunc(slices.Clone(excludeList), func(n string) bool { return !isModelName(n) }), info)
 	problems = append(problems, ps...)
 	if useAll {
+		// DRF's default order: the primary key, the declared fields, then
+		// the model's other fields. A declared field replaces the model
+		// field of its name.
 		names = nil
-		for _, f := range defaultFieldOrder(info) {
-			if !exclude[f.Name] {
+		order := defaultFieldOrder(info)
+		if len(order) > 0 && order[0].PrimaryKey && isModelName(order[0].Name) {
+			if !exclude[order[0].Name] {
+				names = append(names, order[0].Name)
+			}
+			order = order[1:]
+		}
+		for _, d := range declared {
+			names = append(names, d.key)
+		}
+		for _, f := range order {
+			if !exclude[f.Name] && isModelName(f.Name) {
 				names = append(names, f.Name)
+			}
+		}
+	} else {
+		for _, d := range declared {
+			if !slices.Contains(names, d.key) {
+				report("The field '%s' was declared on serializer %s, but has not been included in the 'fields' option.", d.key, name)
 			}
 		}
 	}
@@ -218,6 +262,10 @@ func newPlan(name string, s modelSerializer) (*serializerPlan, []problem) {
 
 	p := &serializerPlan{name: name, info: info}
 	for _, n := range names {
+		if d := declaredByKey[n]; d != nil {
+			p.output = append(p.output, outputItem{declared: d})
+			continue
+		}
 		f := info.Field(n)
 		if f == nil {
 			continue // reported above
@@ -231,6 +279,9 @@ func newPlan(name string, s modelSerializer) (*serializerPlan, []problem) {
 		// editable, which DRF makes read-only.
 		ro := readOnly[n] || f.PrimaryKey || f.AutoNow || f.AutoNowAdd
 		p.fields = append(p.fields, serializerField{Field: f, readOnly: ro, writeOnly: writeOnly[n] && !ro})
+		if !p.fields[len(p.fields)-1].writeOnly {
+			p.output = append(p.output, outputItem{field: len(p.fields) - 1})
+		}
 	}
 	if len(problems) > 0 {
 		return nil, problems
@@ -273,15 +324,36 @@ func (p *serializerPlan) manyToManyOutput() []string {
 	return names
 }
 
+// selectRelated returns the SelectRelated paths the declared fields'
+// sources follow, for a list to load in the same query.
+func (p *serializerPlan) selectRelated() []string {
+	var paths []string
+	for _, o := range p.output {
+		if o.declared == nil {
+			continue
+		}
+		if path := o.declared.selectRelated(); path != "" && !slices.Contains(paths, path) {
+			paths = append(paths, path)
+		}
+	}
+	return paths
+}
+
 // represent returns the JSON object of obj, a pointer to a model struct:
 // DRF's to_representation.
 func (p *serializerPlan) represent(r *Request, obj any) (object, error) {
 	v := reflect.ValueOf(obj).Elem()
-	out := make(object, 0, len(p.fields))
-	for _, f := range p.fields {
-		if f.writeOnly {
+	out := make(object, 0, len(p.output))
+	for _, o := range p.output {
+		if d := o.declared; d != nil {
+			val, err := d.value(r, v)
+			if err != nil {
+				return nil, fmt.Errorf("painless: serializing %s's %s: %w", p.name, d.key, err)
+			}
+			out = append(out, member{d.key, val})
 			continue
 		}
+		f := p.fields[o.field]
 		val, err := representField(r, f.Field, v.FieldByIndex(f.Index))
 		if err != nil {
 			return nil, fmt.Errorf("painless: serializing %s.%s: %w", p.info.Label(), f.Name, err)

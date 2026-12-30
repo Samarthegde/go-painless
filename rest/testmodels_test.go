@@ -12,6 +12,7 @@ import (
 type Category struct {
 	painless.Model
 	Name   string                        `painless:"max_length=100,unique"`
+	Since  *painless.Date                // for declared fields that read a date through a foreign key
 	Parent painless.ForeignKey[Category] `painless:"null,on_delete=set_null"`
 }
 
@@ -56,6 +57,7 @@ type Sample struct {
 	Real      float32
 	Flag      bool
 	At        time.Time
+	Day       painless.Date
 	LabelPtr  *string `painless:"max_length=50"`
 	NotesPtr  *string `painless:"text"`
 	BigPtr    *int64
@@ -66,6 +68,7 @@ type Sample struct {
 	RealPtr   *float32
 	FlagPtr   *bool
 	AtPtr     *time.Time
+	DayPtr    *painless.Date
 	Category  painless.ForeignKey[Category] `painless:"on_delete=protect"`
 	Parent    painless.ForeignKey[Category] `painless:"null,on_delete=set_null"`
 	Tags      painless.ManyToMany[Tag]      `painless:"blank"`

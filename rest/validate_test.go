@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -316,10 +317,10 @@ func TestEveryTypeInput(t *testing.T) {
 	fx := newValidationFixture(t)
 	got, err := fx.validate(t, &ModelSerializer[Sample]{}, `{
 		"label": "Fish & <Chips>", "notes": "café", "big": "1099511627776", "int": -7, "medium": "2147483647",
-		"small": -32768, "double": 12.5, "real": "0.1", "flag": "on", "at": "2026-01-02T03:04:05Z",
+		"small": -32768, "double": 12.5, "real": "0.1", "flag": "on", "at": "2026-01-02T03:04:05Z", "day": "2026-1-2",
 		"label_ptr": null, "notes_ptr": "x", "big_ptr": null, "int_ptr": 0, "medium_ptr": null, "small_ptr": 3,
 		"double_ptr": 10, "real_ptr": null, "flag_ptr": false, "at_ptr": "2026-01-02 03:04:05.000123",
-		"category": $cat, "parent": null, "tags": [$red]}`, false)
+		"day_ptr": "2026-03-04", "category": $cat, "parent": null, "tags": [$red]}`, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,6 +338,8 @@ func TestEveryTypeInput(t *testing.T) {
 		Double: 12.5, Real: 0.1, Flag: true, At: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
 		NotesPtr: ptr("x"), IntPtr: ptr(0), SmallPtr: ptr(int16(3)), DoublePtr: ptr(10.0), FlagPtr: ptr(false),
 		AtPtr:    ptr(time.Date(2026, 1, 2, 3, 4, 5, 123000, time.UTC)),
+		Day:      painless.Date{Year: 2026, Month: time.January, Day: 2},
+		DayPtr:   ptr(painless.Date{Year: 2026, Month: time.March, Day: 4}),
 		Category: painless.ForeignKey[Category]{ID: fx.category},
 	}
 	gotJSON, _ := json.Marshal(s)
@@ -346,21 +349,48 @@ func TestEveryTypeInput(t *testing.T) {
 	}
 
 	_, err = fx.validate(t, &ModelSerializer[Sample]{}, `{"label": "x", "notes": "x", "big": 1, "int": 1, "medium": 2147483648,
-		"small": 32768, "double": 1, "real": 1e39, "flag": true, "at": "2026-02-30T00:00:00Z", "category": $cat}`, false)
+		"small": 32768, "double": 1, "real": 1e39, "flag": true, "at": "2026-02-30T00:00:00Z", "day": "02/01/2026",
+		"category": $cat}`, false)
 	_, body := errorBody(t, err)
 	assertJSON(t, body, `{
 		"medium": ["Ensure this value is less than or equal to 2147483647."],
 		"small": ["Ensure this value is less than or equal to 32767."],
 		"real": ["A valid number is required."],
-		"at": ["Datetime has wrong format. Use one of these formats instead: YYYY-MM-DDThh:mm[:ss[.uuuuuu]][+HH:MM|-HH:MM|Z]."]}`)
+		"at": ["Datetime has wrong format. Use one of these formats instead: YYYY-MM-DDThh:mm[:ss[.uuuuuu]][+HH:MM|-HH:MM|Z]."],
+		"day": ["Date has wrong format. Use one of these formats instead: YYYY-MM-DD."]}`)
 
 	_, err = fx.validate(t, &ModelSerializer[Sample]{}, `{"label": "x", "notes": "x", "big": 1, "int": 1, "medium": 1,
-		"small": -32769, "double": 1, "real": 1, "flag": true, "at": "2026-01-01", "category": $cat, "flag_ptr": ""}`, false)
+		"small": -32769, "double": 1, "real": 1, "flag": true, "at": "2026-01-01", "day": "2026-01-01", "category": $cat,
+		"flag_ptr": ""}`, false)
 	if err == nil {
 		t.Fatal("small -32769 was accepted")
 	}
 	_, body = errorBody(t, err)
 	assertJSON(t, body, `{"small": ["Ensure this value is greater than or equal to -32768."]}`)
+}
+
+func TestDateInput(t *testing.T) {
+	info, err := painless.Info[Sample]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := info.Field("day")
+	for raw, want := range map[string]painless.Date{
+		"2026-01-02": {Year: 2026, Month: time.January, Day: 2},
+		"2026-1-2":   {Year: 2026, Month: time.January, Day: 2},
+		"2028-02-29": {Year: 2028, Month: time.February, Day: 29},
+		"0987-12-31": {Year: 987, Month: time.December, Day: 31},
+	} {
+		if got, msgs := toInternalValue(f, raw); got != want || msgs != nil {
+			t.Errorf("%q = %v, %q; want %v", raw, got, msgs, want)
+		}
+	}
+	for _, raw := range []any{"02/01/2026", "2026-01-02T03:04:05", "2026-02-30", "2026-13-01", "0000-01-01",
+		"20260102", "", " 2026-01-02", json.Number("5"), true} {
+		if got, msgs := toInternalValue(f, raw); got != nil || !slices.Equal(msgs, []string{msgInvalidDay}) {
+			t.Errorf("%#v = %v, %q; want DRF's wrong format message", raw, got, msgs)
+		}
+	}
 }
 
 func TestParseDateTime(t *testing.T) {

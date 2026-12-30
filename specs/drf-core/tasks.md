@@ -51,8 +51,8 @@ the spec and accepted on 2026-12-30).
 
 - [x] T18: `painless.Date` in the ORM: the schema type (`date` column, `default=`, `auto_now`, `auto_now_add`, pointers), saving and scanning through pgx, the comparison lookups, `ParseDate` and `String`, and migrations (autodetector, writer, `sqlmigrate`) (AC14)
   - Files: date.go, date_test.go, schema/types.go, schema/model.go, schema/model_test.go, save.go, scan.go, lookups.go, lookups_test.go, testmodels_test.go, migrate/operations.go, migrate/writer.go, migrate/autodetector_test.go, migrate/writer_test.go, migrate/state.go, migrate/questioner.go, migrate/questioner_test.go, schema/checks_test.go
-- [ ] T19: DRF's `DateField` for `painless.Date` model fields (output, input, `Date has wrong format...`), and read-only declared fields (`rest.CharField`, `IntegerField`, `FloatField`, `BooleanField`, `DateTimeField`, `DateField`, `PrimaryKeyRelatedField`) with `source` through foreign keys, `name`, the `fields`-list check, and `SelectRelated` for lists (AC1, AC3, AC13)
-  - Files: rest/fields.go, rest/declared.go, rest/declared_test.go, rest/serializer.go, rest/viewset.go, rest/validate.go, rest/testmodels_test.go, rest/serializer_test.go, rest/validate_test.go
+- [x] T19: DRF's `DateField` for `painless.Date` model fields (output, input, `Date has wrong format...`), and read-only declared fields (`rest.CharField`, `IntegerField`, `FloatField`, `BooleanField`, `DateTimeField`, `DateField`, `PrimaryKeyRelatedField`) with `source` through foreign keys, `name`, the `fields`-list check, and `SelectRelated` for lists (AC1, AC3, AC13)
+  - Files: rest/fields.go, rest/declared.go, rest/declared_test.go, rest/serializer.go, rest/viewset.go, rest/validate.go, rest/testmodels_test.go, rest/serializer_test.go, rest/validate_test.go, rest/write_test.go
 
 ### Phase 6: Lists paginate, filter, search and sort, as the viewset declares
 

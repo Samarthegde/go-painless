@@ -74,8 +74,10 @@ func TestRepresentEveryType(t *testing.T) {
 	s := save(t, db, &Sample{
 		Label: "Fish & <Chips>", Notes: "café — naïve", Big: 1 << 40, Int: -7, Medium: 2147483647, Small: -32768,
 		Double: 12.5, Real: 0.1, Flag: true, At: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
+		Day:      painless.Date{Year: 2026, Month: time.January, Day: 2},
 		NotesPtr: ptr("x"), IntPtr: ptr(0), SmallPtr: ptr(int16(3)), DoublePtr: ptr(10.0), FlagPtr: ptr(false),
 		AtPtr:    ptr(time.Date(2026, 1, 2, 3, 4, 5, 123000, time.UTC)),
+		DayPtr:   ptr(painless.Date{Year: 987, Month: time.March, Day: 4}),
 		Category: painless.ForeignKey[Category]{ID: lamps.ID},
 	})
 	if err := s.Tags.Set(ctx, db, blue.ID, red.ID); err != nil {
@@ -88,9 +90,9 @@ func TestRepresentEveryType(t *testing.T) {
 	body := representJSON(t, testRequest(db), mustPlan(t, &ModelSerializer[Sample]{}), &got)
 	want := fmt.Sprintf(`{"id":%d,"label":"Fish & <Chips>","notes":"café — naïve","big":1099511627776,"int":-7,`+
 		`"medium":2147483647,"small":-32768,"double":12.5,"real":0.1,"flag":true,"at":"2026-01-02T03:04:05Z",`+
-		`"label_ptr":null,"notes_ptr":"x","big_ptr":null,"int_ptr":0,"medium_ptr":null,"small_ptr":3,`+
+		`"day":"2026-01-02","label_ptr":null,"notes_ptr":"x","big_ptr":null,"int_ptr":0,"medium_ptr":null,"small_ptr":3,`+
 		`"double_ptr":10,"real_ptr":null,"flag_ptr":false,"at_ptr":"2026-01-02T03:04:05.000123Z",`+
-		`"category":%d,"parent":null,"tags":[%d,%d]}`, s.ID, lamps.ID, red.ID, blue.ID)
+		`"day_ptr":"0987-03-04","category":%d,"parent":null,"tags":[%d,%d]}`, s.ID, lamps.ID, red.ID, blue.ID)
 	if string(body) != want {
 		t.Errorf("representation\n  %s\nwant (in DRF's key order)\n  %s", body, want)
 	}

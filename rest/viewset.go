@@ -368,7 +368,7 @@ func (res *resource[T]) list(r *Request) any {
 	if !qs.Ordered() {
 		qs = qs.OrderBy("id")
 	}
-	objs := Must(qs.PrefetchRelated(s.prefetch()...).All(r.Context()))
+	objs := Must(qs.SelectRelated(s.selectRelated()...).PrefetchRelated(s.prefetch()...).All(r.Context()))
 	out := make([]any, len(objs))
 	for i := range objs {
 		out[i] = s.represent(r, &objs[i])
@@ -387,6 +387,9 @@ func (res *resource[T]) retrieve(r *Request) any {
 type objectSerializer[T any] interface {
 	// prefetch returns the many-to-many fields a list should prefetch.
 	prefetch() []string
+	// selectRelated returns the foreign keys a list should load in the
+	// same query.
+	selectRelated() []string
 	represent(r *Request, obj *T) any
 	// write validates input, the request's JSON object, and applies it to
 	// obj, whose id is 0 for a new object.
@@ -424,6 +427,8 @@ type modelWriter[T any] struct {
 
 func (m *modelWriter[T]) prefetch() []string { return m.plan.manyToManyOutput() }
 
+func (m *modelWriter[T]) selectRelated() []string { return m.plan.selectRelated() }
+
 func (m *modelWriter[T]) represent(r *Request, obj *T) any { return Must(m.plan.represent(r, obj)) }
 
 // customWriter serializes with a hand-written Serializer.
@@ -432,6 +437,8 @@ type customWriter[T any] struct {
 }
 
 func (customWriter[T]) prefetch() []string { return nil }
+
+func (customWriter[T]) selectRelated() []string { return nil }
 
 func (w customWriter[T]) represent(r *Request, obj *T) any {
 	return w.s.ToRepresentation(r, obj)

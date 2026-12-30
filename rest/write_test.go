@@ -247,9 +247,9 @@ func TestEveryTypeRoundTrip(t *testing.T) {
 	fx := newFixture(t)
 	rec := fx.do("POST", "/api/samples/", `{
 		"label": "Fish & <Chips>", "notes": "café", "big": 1099511627776, "int": -7, "medium": 2147483647,
-		"small": -32768, "double": 12.5, "real": 0.1, "flag": true, "at": "2026-01-02T03:04:05Z",
+		"small": -32768, "double": 12.5, "real": 0.1, "flag": true, "at": "2026-01-02T03:04:05Z", "day": "2026-01-02",
 		"label_ptr": null, "notes_ptr": "x", "int_ptr": 0, "small_ptr": 3, "double_ptr": 10,
-		"flag_ptr": false, "at_ptr": "2026-01-02T03:04:05.000123Z", "category": $lamps, "parent": null, "tags": []}`)
+		"flag_ptr": false, "at_ptr": "2026-01-02T03:04:05.000123Z", "day_ptr": null, "category": $lamps, "parent": null, "tags": []}`)
 	if rec.Code != 201 {
 		t.Fatalf("POST: %d %s", rec.Code, rec.Body)
 	}
@@ -259,9 +259,9 @@ func TestEveryTypeRoundTrip(t *testing.T) {
 	}
 	want := fx.fill(fmt.Sprintf(`{"id":%d,"label":"Fish & <Chips>","notes":"café","big":1099511627776,"int":-7,`+
 		`"medium":2147483647,"small":-32768,"double":12.5,"real":0.1,"flag":true,"at":"2026-01-02T03:04:05Z",`+
-		`"label_ptr":null,"notes_ptr":"x","big_ptr":null,"int_ptr":0,"medium_ptr":null,"small_ptr":3,`+
+		`"day":"2026-01-02","label_ptr":null,"notes_ptr":"x","big_ptr":null,"int_ptr":0,"medium_ptr":null,"small_ptr":3,`+
 		`"double_ptr":10,"real_ptr":null,"flag_ptr":false,"at_ptr":"2026-01-02T03:04:05.000123Z",`+
-		`"category":$lamps,"parent":null,"tags":[]}`, id))
+		`"day_ptr":null,"category":$lamps,"parent":null,"tags":[]}`, id))
 	if rec.Body.String() != want {
 		t.Errorf("POST response\n  %s\nwant\n  %s", rec.Body, want)
 	}
@@ -270,8 +270,8 @@ func TestEveryTypeRoundTrip(t *testing.T) {
 	}
 	var nulls int
 	if err := fx.db.QueryRow(context.Background(), `SELECT count(*) FROM shop_sample
-		WHERE label_ptr IS NULL AND big_ptr IS NULL AND parent_id IS NULL AND int_ptr = 0`).Scan(&nulls); err != nil || nulls != 1 {
-		t.Errorf("NULLs stored: %d, %v; want label_ptr, big_ptr and parent NULL, and int_ptr 0", nulls, err)
+		WHERE label_ptr IS NULL AND big_ptr IS NULL AND parent_id IS NULL AND day_ptr IS NULL AND int_ptr = 0`).Scan(&nulls); err != nil || nulls != 1 {
+		t.Errorf("NULLs stored: %d, %v; want label_ptr, big_ptr, day_ptr and parent NULL, and int_ptr 0", nulls, err)
 	}
 }
 

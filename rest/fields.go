@@ -23,7 +23,7 @@ func supportedType(t schema.FieldType) bool {
 	switch t {
 	case schema.TypeAuto, schema.TypeVarchar, schema.TypeText,
 		schema.TypeBigInt, schema.TypeInteger, schema.TypeSmallInt,
-		schema.TypeDouble, schema.TypeReal, schema.TypeBoolean, schema.TypeTimestamp,
+		schema.TypeDouble, schema.TypeReal, schema.TypeBoolean, schema.TypeTimestamp, schema.TypeDate,
 		schema.TypeForeignKey, schema.TypeManyToMany:
 		return true
 	default:
@@ -52,6 +52,9 @@ func representField(r *Request, f *painless.Field, fv reflect.Value) (any, error
 	switch f.Type {
 	case schema.TypeTimestamp:
 		return formatDateTime(fv.Interface().(time.Time)), nil
+	case schema.TypeDate:
+		// DRF's DateField prints Python's date.isoformat(), such as 2026-01-02.
+		return fv.Interface().(painless.Date).String(), nil
 	case schema.TypeAuto, schema.TypeBigInt, schema.TypeInteger, schema.TypeSmallInt:
 		return fv.Int(), nil
 	case schema.TypeDouble:
@@ -126,6 +129,7 @@ const (
 	msgFloatOverflow  = "Integer value too large to convert to float"
 	msgInvalidBoolean = "Must be a valid boolean."
 	msgInvalidDate    = "Datetime has wrong format. Use one of these formats instead: YYYY-MM-DDThh:mm[:ss[.uuuuuu]][+HH:MM|-HH:MM|Z]."
+	msgInvalidDay     = "Date has wrong format. Use one of these formats instead: YYYY-MM-DD."
 	msgDoesNotExist   = "Invalid pk \"%s\" - object does not exist."
 	msgIncorrectType  = "Incorrect type. Expected pk value, received %s."
 	msgNotAList       = "Expected a list of items but got type \"%s\"."
@@ -173,6 +177,13 @@ func toInternalValue(f *painless.Field, raw any) (any, []string) {
 			}
 		}
 		return nil, []string{msgInvalidDate}
+	case schema.TypeDate:
+		if s, ok := raw.(string); ok {
+			if d, ok := parseDate(s); ok {
+				return d, nil
+			}
+		}
+		return nil, []string{msgInvalidDay}
 	default:
 		return nil, []string{fmt.Sprintf("unsupported field type %s", f.Type)}
 	}
@@ -353,6 +364,25 @@ var (
 		`(?::([0-9]{1,2})(?:[.,]([0-9]{1,6})[0-9]{0,6})?)?\s*(Z|[+-][0-9]{2}(?::?[0-9]{2})?)?$`)
 	datePattern = regexp.MustCompile(`^([0-9]{4})-([0-9]{2})-([0-9]{2})$`)
 )
+
+// dayPattern is Django's date_re, which parse_date falls back to when
+// Python's date.fromisoformat refuses a string: it also reads 2026-1-2.
+var dayPattern = regexp.MustCompile(`^([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})$`)
+
+// parseDate reads a date as DRF's DateField does with Django's parse_date:
+// YYYY-MM-DD, with one-digit months and days allowed, naming a date that
+// exists.
+func parseDate(s string) (painless.Date, bool) {
+	m := dayPattern.FindStringSubmatch(s)
+	if m == nil {
+		return painless.Date{}, false
+	}
+	year, _ := strconv.Atoi(m[1])
+	month, _ := strconv.Atoi(m[2])
+	day, _ := strconv.Atoi(m[3])
+	d := painless.Date{Year: year, Month: time.Month(month), Day: day}
+	return d, d.IsValid()
+}
 
 // parseDateTime reads an ISO 8601 datetime, as DRF's DateTimeField does. A
 // time without an offset is in UTC.

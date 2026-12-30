@@ -384,7 +384,7 @@ func setField(obj reflect.Value, v fieldValue) error {
 		fv.SetFloat(x)
 	case bool:
 		fv.SetBool(x)
-	case time.Time:
+	case time.Time, painless.Date:
 		fv.Set(reflect.ValueOf(x))
 	default:
 		return fmt.Errorf("painless: field %s can't hold a %T", v.field.Name, v.value)
