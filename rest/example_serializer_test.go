@@ -34,22 +34,36 @@ func (BookOut) ToRepresentation(r *rest.Request, b *Book) any {
 }
 
 // ToInternal is DRF's to_internal_value: it reads the body with Decode and
-// raises DRF's errors.
+// raises DRF's errors. A partial update (PATCH) may leave name out, so the
+// field is a pointer and is required only otherwise.
 func (BookOut) ToInternal(r *rest.Request, b *Book) {
 	var in struct {
-		Name string `json:"name"`
+		Name *string `json:"name"`
 	}
 	r.Decode(&in)
-	if in.Name == "" {
+	switch {
+	case in.Name != nil:
+		b.Title = *in.Name
+	case r.Action != "partial_update":
 		rest.Raise(rest.FieldError("name", "This field is required."))
 	}
-	b.Title = in.Name
 }
 
-// BookViewSet serves books with BookOut.
+// BookViewSet serves books with BookOut, and a Restock action at
+// POST /api/books/{id}/restock/, like an @action(detail=True,
+// methods=["post"]).
 type BookViewSet struct {
 	rest.ModelViewSet[Book]
 	SerializerClass BookOut
+
+	_ rest.Action `action:"Restock" detail:"true" methods:"post"`
+}
+
+// Restock answers 202 with a Response, as a DRF action returns
+// Response(data, status=202).
+func (v *BookViewSet) Restock(r *rest.Request) rest.Response {
+	b := v.GetObject(r)
+	return rest.Response{Status: http.StatusAccepted, Data: map[string]any{"id": b.ID, "status": "restock queued"}}
 }
 
 // A viewset names a hand-written serializer in its SerializerClass field.

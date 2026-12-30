@@ -188,7 +188,7 @@ func clientError(err error) error {
 
 // Response is what an extra action returns, like DRF's Response: Data
 // rendered as JSON with Status and Headers. Status 0 is 200, and nil Data
-// sends no body.
+// sends no body. The Serializer example's Restock action returns one.
 type Response struct {
 	Status  int // 200 when 0
 	Data    any

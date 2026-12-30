@@ -67,9 +67,9 @@ func (ModelSerializer[T]) modelInfo() (*painless.ModelInfo, error) { return pain
 
 // Serializer is implemented by hand-written serializers of model T, whose
 // JSON differs from the model's fields, like DRF's plain Serializer. Name it
-// in a viewset's SerializerClass field in place of a ModelSerializer, as
-// the example does. Errors it raises are answered as from any hook: ValidationError and
-// FieldError with 400, a plain error with 500.
+// in a viewset's SerializerClass field in place of a ModelSerializer, as the
+// example does. Errors it raises are answered as from any hook:
+// ValidationError and FieldError with 400, a plain error with 500.
 type Serializer[T any] interface {
 	// ToRepresentation returns obj as the value rendered to JSON, such as a
 	// struct with json tags.
