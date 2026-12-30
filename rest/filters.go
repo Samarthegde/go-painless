@@ -217,12 +217,15 @@ func (s SearchFilter) FilterQueryset(r *Request, view *View) Filtering {
 	if param == "" {
 		param = "search"
 	}
-	terms := searchTerms(queryParam(r, param))
+	search := queryParam(r, param)
+	// DRF validates the term with a CharField before it looks at
+	// search_fields, so a NUL is refused even where nothing is searched.
+	if strings.ContainsRune(search, 0) {
+		Raise(ValidationError(msgNullCharacters))
+	}
+	terms := searchTerms(search)
 	if len(view.SearchFields) == 0 || len(terms) == 0 {
 		return Filtering{}
-	}
-	if slices.ContainsFunc(terms, func(t string) bool { return strings.ContainsRune(t, 0) }) {
-		Raise(ValidationError(msgNullCharacters))
 	}
 	conds := make([]painless.Condition, len(terms))
 	for i, term := range terms {

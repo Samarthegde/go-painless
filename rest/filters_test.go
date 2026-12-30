@@ -53,6 +53,12 @@ type customOrderingViewSet struct {
 	FilterBackends        struct{ OrderingFilter }
 }
 
+// noSearchFieldsViewSet runs SearchFilter without search_fields.
+type noSearchFieldsViewSet struct {
+	ModelViewSet[Product]
+	FilterBackends struct{ SearchFilter }
+}
+
 // searchOnlyViewSet runs only SearchFilter, with its parameter renamed, and
 // orders by its tag without OrderingFilter.
 type searchOnlyViewSet struct {
@@ -130,6 +136,7 @@ func newFilterFixture(t *testing.T, settings Settings) *filterFixture {
 	r.Register("user-ordered", &userOrderedViewSet{})
 	r.Register("default-backends", &defaultBackendsViewSet{})
 	r.Register("custom-ordering", &customOrderingViewSet{})
+	r.Register("no-search-fields", &noSearchFieldsViewSet{})
 	h, err := r.Handler()
 	if err != nil {
 		t.Fatal(err)
@@ -236,6 +243,10 @@ func TestSearchFilter(t *testing.T) {
 	// DRF's CharField refuses a NUL in the search term, and the view sends
 	// the ValidationError's list.
 	expect(t, do(fx.h, "GET", "/api/filtered/?search=a%00b", ""), 400, `["Null characters are not allowed."]`)
+	expect(t, do(fx.h, "GET", "/api/no-search-fields/?search=a%00b", ""), 400, `["Null characters are not allowed."]`)
+	if got := sortedNames(fx.names(t, "/api/no-search-fields/?search=red")); !slices.Equal(got, allSix) {
+		t.Errorf("SearchFilter without search_fields: ?search=red = %q; want every row", got)
+	}
 
 	var n int
 	if err := fx.db.QueryRow(context.Background(), "SELECT count(*) FROM shop_product").Scan(&n); err != nil || n != 6 {
