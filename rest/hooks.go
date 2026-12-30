@@ -227,10 +227,8 @@ func (p *serializerPlan) runFieldHooks(r *Request, s reflect.Value, values []fie
 				Raise(err)
 			}
 			invalid.merge(&ValidationErrors{Fields: ve.Fields})
-			if len(ve.Messages) > 0 || len(ve.Fields) == 0 {
-				// An error without messages is DRF's "Invalid input.", so
-				// the field is still refused.
-				invalid.merge(&ValidationErrors{Fields: map[string][]string{v.field.Name: orInvalidInput(ve.Messages)}})
+			if len(ve.Messages) > 0 {
+				invalid.merge(&ValidationErrors{Fields: map[string][]string{v.field.Name: ve.Messages}})
 			}
 			continue
 		}

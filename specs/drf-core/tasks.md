@@ -106,10 +106,11 @@ fields) were given tests before this was recorded.
 - [x] AC10: rest/filters_test.go (all three backends, the ordering tag, backend choice,
   filters with pagination, injection as text); q_test.go TestWhereWithQObjects, TestQErrors,
   TestQValuesAreParameters.
-- [ ] AC11: automated part passes: examples/shop/api_test.go TestShopAPI (runserver of the
-  shop's manage.go: create, pagination, search, ordering, validation errors, the action) and
-  shop_test.go TestShop; the README's API quick start was followed from scratch by Claude with
-  the outputs shown. Waiting for your `checked AC11` after following it yourself.
+- [x] AC11: checked by you on 2026-12-30 (`checked AC11`), after following the README's API
+  quick start. The automated part passes: examples/shop/api_test.go TestShopAPI (runserver of
+  the shop's manage.go: create, pagination, search, ordering, validation errors, the action)
+  and shop_test.go TestShop; Claude also followed the quick start from scratch, with the
+  outputs shown.
 - [x] AC12: manage_test.go TestManageHelpListsAddedCommands, TestManageRunsAddedCommand;
   rest/commands_test.go (runserver lines, unapplied-migrations warning, SystemCheckError, no
   DATABASE_URL, port in use, 0.0.0.0:9000; startapp files compiled in a temporary module and
@@ -138,9 +139,9 @@ rejected as reading like Go.)
   date_test.go, rest/declared_test.go and rest/validate_test.go cover them). You said continue on 2026-12-30 without trying it.
 - Phase 6 (T8, T9, T10): pagination envelopes and links, `?search=`, `?ordering=`,
   `?category=` and their errors over HTTP. You said continue on 2026-12-30 without trying it.
-- Phase 7 (T11, T12): the example shop's API under `runserver`, the README's API quick start
-  (steps 9–14) and its DRF tables. You said continue on 2026-12-30 without trying it; AC11
-  still needs your `checked AC11`.
+- Phase 7 (T11, T12): the example shop's own API under
+  `go run ./examples/shop/cmd/manage runserver`. You checked AC11, the README's API quick start,
+  but didn't say you ran the example shop itself; TestShopAPI covers it.
 
 ## Explained by you
 

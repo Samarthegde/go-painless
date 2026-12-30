@@ -743,6 +743,9 @@ And in `rest`, compared with DRF:
 - **Server errors are JSON.** Any error that isn't an API error, and any other panic, gives
   `500 {"detail": "A server error occurred."}`, with the details only in the log, where Django
   shows its HTML 500 page.
+- **A field hook's error that names other fields goes under them.** A `ValidateStock` raising
+  `rest.FieldError("in_stock", "Check this too.")` gives `{"in_stock": ["Check this too."]}`,
+  where DRF nests it under the hook's field, `{"stock": {"in_stock": [...]}}`.
 - **Request bodies are limited to 2.5 MiB**, Django's `DATA_UPLOAD_MAX_MEMORY_SIZE`. A larger
   one gets `413 {"detail": "Request body exceeded 2621440 bytes."}`, where DRF reads the whole
   stream.

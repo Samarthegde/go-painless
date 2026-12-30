@@ -348,8 +348,11 @@ type emptyErrorSerializer struct {
 }
 
 func (emptyErrorSerializer) ValidateTitle(r *Request, title string) string {
-	if title == "bad" {
+	switch title {
+	case "bad":
 		Raise(ValidationError())
+	case "blank":
+		Raise(&ValidationErrors{}) // built by hand, with neither messages nor fields
 	}
 	return title
 }
@@ -379,6 +382,7 @@ func TestValidationErrorWithoutMessage(t *testing.T) {
 	}
 	// DRF's default detail, "Invalid input.", wherever it is raised.
 	expect(t, fx.do("POST", "/api/products/", body("bad", 1)), 400, `{"title": ["Invalid input."]}`)
+	expect(t, fx.do("POST", "/api/products/", body("blank", 1)), 400, `{"title": ["Invalid input."]}`)
 	expect(t, fx.do("POST", "/api/products/", body("Lamp", 13)), 400, `{"non_field_errors": ["Invalid input."]}`)
 	expect(t, fx.do("POST", "/api/products/", body("Lamp", 7)), 400, `["Invalid input."]`)
 	if n := count(t, fx.db, "shop_product"); n != 2 {

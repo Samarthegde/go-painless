@@ -71,7 +71,7 @@ func (e *ValidationErrors) Error() string {
 // each field's messages, with Messages under non_field_errors.
 func (e *ValidationErrors) body() any {
 	if len(e.Fields) == 0 {
-		return append([]string{}, orInvalidInput(e.Messages)...)
+		return append([]string{}, e.Messages...)
 	}
 	out := make(map[string][]string, len(e.Fields)+1)
 	for name, msgs := range e.Fields {
@@ -132,10 +132,9 @@ func FieldError(field string, messages ...string) error {
 // unchanged.
 func asSerializerError(err error) error {
 	ve, ok := asValidationErrors(err)
-	if !ok || len(ve.Messages) == 0 && len(ve.Fields) > 0 {
+	if !ok || len(ve.Messages) == 0 {
 		return err
 	}
-	ve.Messages = orInvalidInput(ve.Messages)
 	if ve.Fields == nil {
 		ve.Fields = map[string][]string{}
 	}
@@ -164,6 +163,11 @@ func asValidationErrors(err error) (*ValidationErrors, bool) {
 	if errors.As(err, &ve) {
 		out := &ValidationErrors{}
 		out.merge(ve)
+		if len(out.Messages) == 0 && len(out.Fields) == 0 {
+			// An error with no messages is DRF's default detail. Every
+			// reader of an error goes through here, so none can miss it.
+			out.Messages = []string{msgInvalidInput}
+		}
 		return out, true
 	}
 	return nil, false
