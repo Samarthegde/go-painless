@@ -141,7 +141,62 @@ rejected as reading like Go.)
 
 ## Explained by you
 
-Before finishing, you explain the code in your own words, so you can own it. Your answers go here.
+1. **`POST /api/products/` from the router to the response** (accepted 2026-12-30):
+   - Routing: `handler.ServeHTTP` redirects a clean path missing its trailing slash (301, when
+     `NoTrailingSlash` is off and the path has a route), then `http.ServeMux` matches
+     `/api/products/{$}` and calls `serveList`.
+   - Dispatch: `dispatch` checks that POST is allowed for create (else 405 with `Allow`), builds a
+     `*Request` with `newRequest`, and calls `handler.run`, which recovers raised errors and
+     defaults the status to 201.
+   - The body is read and parsed earlier, in `newRequest`, by `readData`: the 2.5 MiB limit
+     (413), `Content-Type` `application/json` (415), UTF-8, and one JSON value decoded with
+     `UseNumber` (400 for malformed JSON or trailing data). `newRequest` stores the data and the
+     error as `r.Data` and `r.dataErr` without raising. `r.data()` calls `Check(r.dataErr)` and
+     returns `r.Data`, so the error is raised only where the data is needed (create,
+     update/partial_update after `GetObject`, extra actions, `Decode`); list and retrieve ignore
+     a bad body.
+   - `resource.create` resolves the serializer with `serializerFor` (from `GetSerializer`,
+     checked for its configuration and model), takes the body with `r.data()`, and checks it is
+     an object with `asObject`.
+   - Inside `painless.Atomic`, with `r.DB` set to the transaction: `painless.New[T]()` fills
+     defaults; `s.write` validates the fields, runs the `Validate<Field>` hooks, sets the fields,
+     keeps many-to-many ids on `r.manyToMany`, checks `unique_together` and runs `Validate`;
+     `PerformCreate` (by default `saveWithLinks`: `Save`, then `Set` on each many-to-many);
+     `s.represent` renders the object. Returning nil commits.
+   - Response: `handler.run` writes the headers, the 201 status, and the data as JSON with
+     `writeJSON`.
+2. **When a hook raises or the database fails inside `PerformCreate`** (accepted 2026-12-30):
+   - Nothing is saved: `resource.create` runs `s.write`, `PerformCreate` and `s.represent` inside
+     `painless.Atomic`, so an error raised (`Raise`, `Check`, `Must`) or returned unwinds out of
+     the callback and `Atomic` rolls back the row and any many-to-many links.
+   - `handler.run` recovers the raised error and answers `ep.answer(err)`
+     (`clientError(res.uniqueError(err))`):
+     - A `ValidationError` is a 400. Raised in `PerformCreate`, `rest.ValidationError("Closed.")`
+       is `["Closed."]`: nothing wraps it, so `ValidationErrors.body()` sends the plain list. Raised
+       in the serializer's `Validate`, it is `{"non_field_errors": ["Closed."]}`:
+       `serializerPlan.runValidate` catches it and re-raises `asSerializerError(err)`, which moves
+       the messages under `non_field_errors`. A `FieldError` is `{field: [...]}`.
+     - An `APIError` gets its status and `{"detail": ...}`; a refused protected delete
+       (`painless.ErrProtected`) becomes 409.
+     - A unique violation (23505) on the model's table becomes the 400 of the checks before
+       saving: under the field for a unique field, under `non_field_errors` for
+       `unique_together`.
+     - Any other error, or an unexpected panic, is a 500 `{"detail": "A server error
+       occurred."}`, with the error and stack logged and never sent.
+3. **Where to look when it breaks** (accepted 2026-12-30):
+   - `runserver` refusing with `SystemCheckError`: `runserver` and `systemCheckError` in
+     rest/commands.go, which call `urls.build(db, settings)`. That collects every configuration
+     problem from `Router.Register` and `ModelViewSet.bind` (rest/router.go, rest/viewset.go):
+     bad prefixes, missing or duplicate viewsets, invalid tags, wrong hook signatures, a
+     misconfigured `SerializerClass`, `PaginationClass`, `FilterBackends`, `lookup_field` or
+     `Action` field, and routes `ServeMux` refuses.
+   - A list sending one query per row: `resource.list` in rest/viewset.go, which calls
+     `qs.SelectRelated(s.selectRelated()...).PrefetchRelated(s.prefetch()...)` before `All`. For
+     a `ModelSerializer`, check `serializerPlan.selectRelated()` and `manyToManyOutput()`
+     (rest/serializer.go) and `declaredSpec.selectRelated()` (rest/declared.go) for a missing
+     path or many-to-many field. A hand-written `Serializer[T]` returns nil for both
+     (`customWriter` in rest/viewset.go), so relations it reads in `ToRepresentation`, or extra
+     queries in hooks, run once per row unless `GetQueryset` loads them.
 
 ## Decision records
 

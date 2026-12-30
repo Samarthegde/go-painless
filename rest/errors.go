@@ -46,8 +46,10 @@ func NotFound() error {
 // non_field_errors, as DRF's serializers put them. Create one with
 // ValidationError or FieldError, and raise it with Raise.
 type ValidationErrors struct {
-	// Messages belong to no field. Raised from a serializer's
-	// Validate<Field> hook, they go under that field instead.
+	// Messages belong to no field. Alone, they are answered as a list;
+	// raised from a serializer's Validate or a hand-written ToInternal, they
+	// go under non_field_errors, and from a Validate<Field> hook under that
+	// field. With no messages at all, DRF's "Invalid input." is used.
 	Messages []string
 	// Fields holds the messages of each field, by field name.
 	Fields map[string][]string
@@ -69,7 +71,7 @@ func (e *ValidationErrors) Error() string {
 // each field's messages, with Messages under non_field_errors.
 func (e *ValidationErrors) body() any {
 	if len(e.Fields) == 0 {
-		return append([]string{}, e.Messages...)
+		return append([]string{}, orInvalidInput(e.Messages)...)
 	}
 	out := make(map[string][]string, len(e.Fields)+1)
 	for name, msgs := range e.Fields {
@@ -99,7 +101,20 @@ func (e *ValidationErrors) merge(other *ValidationErrors) {
 //
 //	rest.Raise(rest.ValidationError("No shouting."))
 func ValidationError(messages ...string) error {
-	return &ValidationErrors{Messages: messages}
+	return &ValidationErrors{Messages: orInvalidInput(messages)}
+}
+
+// msgInvalidInput is DRF's ValidationError.default_detail, the message of a
+// validation error raised without one.
+const msgInvalidInput = "Invalid input."
+
+// orInvalidInput returns messages, or DRF's default message when there are
+// none.
+func orInvalidInput(messages []string) []string {
+	if len(messages) == 0 {
+		return []string{msgInvalidInput}
+	}
+	return messages
 }
 
 // FieldError returns a validation error with messages for one field, like
@@ -108,7 +123,7 @@ func ValidationError(messages ...string) error {
 //
 //	rest.Raise(rest.FieldError("price", "Too low."))
 func FieldError(field string, messages ...string) error {
-	return &ValidationErrors{Fields: map[string][]string{field: messages}}
+	return &ValidationErrors{Fields: map[string][]string{field: orInvalidInput(messages)}}
 }
 
 // asSerializerError puts the messages of a validation error that belong to
@@ -117,9 +132,10 @@ func FieldError(field string, messages ...string) error {
 // unchanged.
 func asSerializerError(err error) error {
 	ve, ok := asValidationErrors(err)
-	if !ok || len(ve.Messages) == 0 {
+	if !ok || len(ve.Messages) == 0 && len(ve.Fields) > 0 {
 		return err
 	}
+	ve.Messages = orInvalidInput(ve.Messages)
 	if ve.Fields == nil {
 		ve.Fields = map[string][]string{}
 	}

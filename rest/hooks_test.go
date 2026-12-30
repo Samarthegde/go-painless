@@ -341,3 +341,50 @@ func TestValidationErrorOutsideTheSerializer(t *testing.T) {
 		t.Errorf("%d products; want only the fixture's two", n)
 	}
 }
+
+// emptyErrorSerializer raises validation errors without a message.
+type emptyErrorSerializer struct {
+	ModelSerializer[Product] `fields:"id,title,stock,in_stock,category"`
+}
+
+func (emptyErrorSerializer) ValidateTitle(r *Request, title string) string {
+	if title == "bad" {
+		Raise(ValidationError())
+	}
+	return title
+}
+
+func (emptyErrorSerializer) Validate(r *Request, p *Product) {
+	if p.Stock == 13 {
+		Raise(ValidationError())
+	}
+}
+
+type emptyErrorViewSet struct {
+	ModelViewSet[Product]
+	SerializerClass emptyErrorSerializer
+}
+
+func (v *emptyErrorViewSet) PerformCreate(r *Request, p *Product) {
+	if p.Stock == 7 {
+		Raise(&ValidationErrors{})
+	}
+	v.ModelViewSet.PerformCreate(r, p)
+}
+
+func TestValidationErrorWithoutMessage(t *testing.T) {
+	fx, _, _ := hookFixture(t, &emptyErrorViewSet{})
+	body := func(title string, stock int) string {
+		return fmt.Sprintf(`{"title": %q, "stock": %d, "in_stock": true, "category": $lamps}`, title, stock)
+	}
+	// DRF's default detail, "Invalid input.", wherever it is raised.
+	expect(t, fx.do("POST", "/api/products/", body("bad", 1)), 400, `{"title": ["Invalid input."]}`)
+	expect(t, fx.do("POST", "/api/products/", body("Lamp", 13)), 400, `{"non_field_errors": ["Invalid input."]}`)
+	expect(t, fx.do("POST", "/api/products/", body("Lamp", 7)), 400, `["Invalid input."]`)
+	if n := count(t, fx.db, "shop_product"); n != 2 {
+		t.Errorf("%d products; want only the fixture's two", n)
+	}
+	if rec := fx.do("POST", "/api/products/", body("Lamp", 1)); rec.Code != 201 {
+		t.Errorf("valid POST: %d %s", rec.Code, rec.Body)
+	}
+}

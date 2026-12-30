@@ -32,6 +32,10 @@ func TestWriteError(t *testing.T) {
 			`["Sold out.", "Closed."]`},
 		{"serializer messages", asSerializerError(ValidationError("Sold out.")), 400,
 			`{"non_field_errors": ["Sold out."]}`},
+		{"no message", ValidationError(), 400, `["Invalid input."]`},
+		{"field without a message", FieldError("price"), 400, `{"price": ["Invalid input."]}`},
+		{"serializer without a message", asSerializerError(&ValidationErrors{}), 400,
+			`{"non_field_errors": ["Invalid input."]}`},
 		{"field error", FieldError("price", "Too low."), 400,
 			`{"price": ["Too low."]}`},
 		{"joined validation errors", errors.Join(

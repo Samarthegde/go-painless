@@ -1,49 +1,49 @@
-<!-- Written by Blueprint from the reviewer's report on 2026-12-30 17:38. Editing this file changes nothing. -->
+<!-- Written by Blueprint from the reviewer's report on 2026-12-30 17:45. Editing this file changes nothing. -->
 
 # Review: drf-core
 
-I reviewed the `drf-core` branch at ad26572. The only uncommitted change is `specs/drf-core/review.md`. I changed no files. Checks I ran:
+I reviewed the `drf-core` branch at 434121a. The working tree is clean, and I changed no files.
+
+**Checks I ran:**
 - `go vet ./... && test -z "$(gofmt -l .)"` is clean.
-- `go test -race -count=1 ./...` passes in every package. A `-v` run of `rest`, `examples/...` and the root package skipped no tests, so the database tests really ran.
-- `makemigrations --check` on the example prints `No changes detected`.
-- `manage help` lists runserver and startapp.
-- `runserver` without `DATABASE_URL` says so and exits 1.
+- `go test -race -count=1 ./...` passes in every package.
+- A `-v` run of `rest`, `examples/...` and the root package shows 0 skipped tests, so the database tests really ran.
 
-Every item from the second review is fixed in ad26572:
-- one `absoluteURL` helper for the API root and pagination links;
-- the README's notes on https, server errors and the 409;
-- the corrected `fieldValue` and `ModelSerializer` doc comments;
-- the AGENTS.md exception for `GetSerializer`.
+**The previous review's items:**
+- The must-fix is done correctly in 1517f6e. A `ValidationError` raised outside the serializer is now sent as a plain list (`["x"]`). Serializer-side errors still go under `non_field_errors`. These sources were moved over: `asObject`, the unique_together check before saving and on a race, `runValidate`, and `ToInternal`.
+- The 2.5 MiB note is in the README (434121a). It is only in the README because the user chose that, so I don't flag its absence from requirements.md.
 
-One DRF-parity bug is left. Earlier reviews missed it.
+I found one new bug with a test I ran through `go test -overlay`. The test file is /tmp/claude-1000/s/839016239400/scratchpad/ov/probe_test.go.
 
 ## Must fix
-- /mnt/nvme0n1p2/oss/go-painless/rest/errors.go:65-74 (`ValidationErrors.body`) and /mnt/nvme0n1p2/oss/go-painless/rest/render.go:53-56 (`clientResponse`): a message-only `rest.ValidationError("x")` raised outside serializer validation is answered `400 {"non_field_errors": ["x"]}`. DRF answers `400 ["x"]`.
-  - **Where it happens:** in an extra action, in `PerformCreate`/`PerformUpdate`/`PerformDestroy`, in `GetQueryset`, and in `SearchFilter`'s null-character check (/mnt/nvme0n1p2/oss/go-painless/rest/filters.go:224-226).
-  - **Why DRF differs:** DRF wraps messages in `non_field_errors` only inside `serializer.is_valid()`, through `as_serializer_error`. Anywhere else, `ValidationError("x")` has the list `["x"]` as its detail, and `exception_handler` sends that list as the body.
-  - **Why it matters:** D5 and ADR 0009 promise identical bodies. requirements.md:382-383 says hooks and actions raise "like raising DRF exceptions". The README doesn't list this as a difference.
-  - **The test pins our output, not DRF's.** /mnt/nvme0n1p2/oss/go-painless/rest/actions_test.go:183 expects `{"non_field_errors": ["Bad helper."]}`, although AGENTS.md says expected values come from Django's behaviour.
+- /mnt/nvme0n1p2/oss/go-painless/rest/hooks.go:224-233, with /mnt/nvme0n1p2/oss/go-painless/rest/errors.go:101-103 and :110-112: if a `Validate<Field>` hook calls `rest.Raise(rest.ValidationError())` with no message, the error is lost and the write still succeeds.
+  - **What happens:** `runFieldHooks` merges nothing into `invalid`, because there are no messages and no fields. Then it does `continue`, which also drops the field's value. So `write` finds no errors and saves.
+  - **Reproduced:** a `ValidateTitle` that raises `ValidationError()` for `"bad"`. `POST {"title": "bad", ...}` returned `201` and saved a product with `"title": ""`, although that field is required and not blank.
+  - **The same mistake elsewhere:** raised from `PerformCreate` or an action it gives `400 []`, and from `Validate` it also gives `400 []`. DRF uses its default detail, "Invalid input.", in these cases. So it would answer `["Invalid input."]` and `{"non_field_errors": ["Invalid input."]}`.
+  - **Why it matters:** a hook that refuses input ends up saving bad data, with no error shown. It also breaks AC2 and D5 (DRF's messages and shapes).
   - **Fix:**
-    1. Render a `ValidationErrors` that has `Messages` and no `Fields` as a JSON array.
-    2. Make every serializer-side source put its messages under `NonFieldErrors` explicitly, as DRF's `as_serializer_error` does:
-       - `asObject` in /mnt/nvme0n1p2/oss/go-painless/rest/validate.go:79-88 ("No data provided", "Invalid data...");
-       - `checkUniqueTogether` (validate.go:201);
-       - `uniqueError` in /mnt/nvme0n1p2/oss/go-painless/rest/viewset.go:623;
-       - `runValidate` in /mnt/nvme0n1p2/oss/go-painless/rest/hooks.go:242-246, by wrapping its call in `catch`;
-       - `customWriter.write`'s `ToInternal` call in /mnt/nvme0n1p2/oss/go-painless/rest/viewset.go:516-519. A plain DRF `Serializer`'s `validate` is wrapped the same way.
-    3. Change actions_test.go:183 to expect `["Bad helper."]`.
-    4. Add tests for a `PerformCreate` raise (expect `["..."]`) and for `?search=a%00b` (expect `["Null characters are not allowed."]`).
-
-    If the team would rather keep the current shape, record it as a deliberate difference in requirements.md (lines 385-396) and in the README's "compared with DRF" list instead.
+    1. In `ValidationError` and `FieldError`, when `messages` is empty, use `[]string{"Invalid input."}`. That is DRF's `ValidationError.default_detail`.
+    2. In `runFieldHooks`, if a raised `ValidationErrors` still has neither messages nor fields, put `"Invalid input."` under the field rather than `continue`.
+  - **Tests to add:** `ValidationError()` raised from a `Validate<Field>` hook (expect `400 {"title": ["Invalid input."]}` and no new row), from `Validate` (expect `{"non_field_errors": ["Invalid input."]}`) and from `PerformCreate` (expect `["Invalid input."]`).
 
 ## Should fix
-- /mnt/nvme0n1p2/oss/go-painless/rest/validate.go:24-38: bodies over 2.5 MiB get `413 {"detail": "Request body exceeded 2621440 bytes."}`.
-  - **Why it matters:** DRF reads the request stream and has no such limit, and Django's `DATA_UPLOAD_MAX_MEMORY_SIZE` check gives a 400 HTML page. The limit is a good safety measure and is tested (validate_test.go:109-117). But neither requirements.md nor the README's differences mention it, so a client sending large JSON would be surprised.
-  - **Fix:** add a README bullet, such as "Request bodies are limited to 2.5 MiB (Django's DATA_UPLOAD_MAX_MEMORY_SIZE); a larger one gets 413 {"detail": ...}". Also add it to requirements.md's deliberate differences.
+- /mnt/nvme0n1p2/oss/go-painless/specs/drf-core/requirements.md:371-380 and /mnt/nvme0n1p2/oss/go-painless/specs/drf-core/tests.md:168-197: neither the spec's error table nor the AC6 test plan records the new body shape. A `ValidationError` raised in an action, a `Perform*` hook or a filter is now answered as a plain list (`400 ["Closed."]`). Clients see this shape, and tests.md is meant to list every behaviour that is proven.
+  - Add a row to the error table, such as "Validation raised outside a serializer | 400 | `["Closed."]`".
+  - Add an expectation under AC6 pointing at `TestValidationErrorOutsideTheSerializer` and `TestActionErrors`.
+  - Update the `Messages` field comment in /mnt/nvme0n1p2/oss/go-painless/rest/errors.go:49-50, which still only explains `Validate<Field>`. Say that alone these messages are a list, and that from `Validate` or `ToInternal` they go under `non_field_errors`.
+- /mnt/nvme0n1p2/oss/go-painless/rest/filters.go:220-226: `SearchFilter` checks for a NUL only after returning early when the viewset has no `search_fields`.
+  - DRF's `filter_queryset` runs `get_search_terms` first. That is a `CharField` validation, so `?search=a%00b` gets `400 ["Null characters are not allowed."]` even with no search fields. Here it returns the list unfiltered.
+  - Fix: move the NUL check above the `len(view.SearchFields) == 0` early return. Extend the `?search=a%00b` case in filters_test.go to a viewset with no `search_fields`.
 
 ## Done well
-- **Redirects and links:** the trailing-slash redirect only fires for a clean path (/mnt/nvme0n1p2/oss/go-painless/rest/router.go:415). Links now come from one `absoluteURL` helper (router.go:399-406), and the README explains its Host and https behaviour.
-- **Input conversion:** it follows DRF and Python closely, and each rule says which DRF or Django code it copies (`pythonInt`, `pythonFloat`, `decimalSuffix`, `parseDateTime`, `parseDate` in /mnt/nvme0n1p2/oss/go-painless/rest/fields.go). django-filter's form-field rules are copied the same way in filters.go:115-202.
-- **Tests:** they compare full, hand-written JSON bodies and check key order where DRF fixes it (pagination_test.go:80). They count queries with the pgx tracer for the no-query-per-row claims, check rollbacks by counting rows and join rows, and run concurrent unique creates under `-race`.
+- The list versus `non_field_errors` split follows DRF's `as_serializer_error`. Messages get moved only where a serializer validates (`runValidate` at hooks.go:242-252 and `customWriter.write` at viewset.go:516-523). This is done by catching and re-raising, so plain errors still become 500s.
+- The new tests compare full, hand-written bodies, and they cover every path:
+  - an action's helper;
+  - `PerformCreate`, with a row count proving the rollback;
+  - a hand-written `ToInternal`;
+  - `?search=` with a NUL.
+
+  An existing HTTP test still pins `{"non_field_errors": ["Sold out."]}` for `Validate`.
+- The error tests (errors_test.go:31-40) call the real `writeError`, `asSerializerError` and `errors.Join` code, not a copy of the logic.
 
 Verdict: Changes needed
