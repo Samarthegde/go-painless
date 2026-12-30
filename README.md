@@ -743,6 +743,9 @@ And in `rest`, compared with DRF:
 - **Server errors are JSON.** Any error that isn't an API error, and any other panic, gives
   `500 {"detail": "A server error occurred."}`, with the details only in the log, where Django
   shows its HTML 500 page.
+- **Request bodies are limited to 2.5 MiB**, Django's `DATA_UPLOAD_MAX_MEMORY_SIZE`. A larger
+  one gets `413 {"detail": "Request body exceeded 2621440 bytes."}`, where DRF reads the whole
+  stream.
 - **Protected deletes are 409.** A delete that a `protect` foreign key refuses gives
   `409 {"detail": "Cannot delete: other objects still refer to it."}`, where DRF fails with a
   500.
