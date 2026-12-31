@@ -59,6 +59,8 @@ func everyOperation() migrate.Migration {
 			migrate.AddField{Model: "Product", Field: migrate.Field{Name: "note", Type: migrate.Text, Null: true}},
 			migrate.AddField{Model: "Product", Field: migrate.Field{Name: "stock", Type: migrate.BigInt}, OneOffDefault: int64(0)},
 			migrate.AddField{Model: "Product", Field: migrate.Field{Name: "seen_at", Type: migrate.Timestamp}, OneOffDefault: migrate.TimestampNow},
+			migrate.AddField{Model: "Product", Field: migrate.Field{Name: "listed_on", Type: migrate.Date}, OneOffDefault: migrate.TimestampNow},
+			migrate.AddField{Model: "Product", Field: migrate.Field{Name: "opens_on", Type: migrate.Date, Default: "2026-01-01"}},
 			migrate.AddField{Model: "Product", Field: migrate.Field{Name: "tags", Type: migrate.ManyToMany, To: "shop.Tag", JoinTable: "product_tags"}},
 			migrate.AddField{Model: "Product", Field: migrate.Field{Name: "category", Type: migrate.ForeignKey, Column: "cat",
 				Null: true, Index: true, To: "shop.Category", OnDelete: migrate.SetNull}},
@@ -117,6 +119,8 @@ func init() {
 			migrate.AddField{Model: "Product", Field: migrate.Field{Name: "note", Type: migrate.Text, Null: true}},
 			migrate.AddField{Model: "Product", Field: migrate.Field{Name: "stock", Type: migrate.BigInt}, OneOffDefault: 0},
 			migrate.AddField{Model: "Product", Field: migrate.Field{Name: "seen_at", Type: migrate.Timestamp}, OneOffDefault: "now"},
+			migrate.AddField{Model: "Product", Field: migrate.Field{Name: "listed_on", Type: migrate.Date}, OneOffDefault: "now"},
+			migrate.AddField{Model: "Product", Field: migrate.Field{Name: "opens_on", Type: migrate.Date, Default: "2026-01-01"}},
 			migrate.AddField{Model: "Product", Field: migrate.Field{Name: "tags", Type: migrate.ManyToMany, To: "shop.Tag", JoinTable: "product_tags"}},
 			migrate.AddField{Model: "Product", Field: migrate.Field{Name: "category", Type: migrate.ForeignKey, Column: "cat", Null: true, Index: true, To: "shop.Category", OnDelete: migrate.SetNull}},
 			migrate.RemoveField{Model: "Product", Name: "legacy"},
@@ -332,6 +336,8 @@ func TestGeneratedMigrationsCompileAndReplay(t *testing.T) {
 			migrate.RenameField{Model: "Product", OldName: "body", NewName: "content"},
 			migrate.AddField{Model: "Product", Field: migrate.Field{Name: "quantity", Type: migrate.Integer}, OneOffDefault: 0},
 			migrate.AddField{Model: "Product", Field: migrate.Field{Name: "seen_at", Type: migrate.Timestamp}, OneOffDefault: migrate.TimestampNow},
+			migrate.AddField{Model: "Product", Field: migrate.Field{Name: "listed_on", Type: migrate.Date}, OneOffDefault: migrate.TimestampNow},
+			migrate.AddField{Model: "Product", Field: migrate.Field{Name: "opens_on", Type: migrate.Date, Default: "2026-01-01"}},
 			migrate.AddField{Model: "Product", Field: migrate.Field{Name: "odd", Type: migrate.Double, Null: true, Default: math.Inf(-1)}},
 			migrate.AlterField{Model: "Product", Field: migrate.Field{Name: "weight", Type: migrate.Real, Default: float32(0.1)}},
 			migrate.AlterField{Model: "Product", Field: migrate.Field{Name: "note", Type: migrate.Varchar, MaxLength: 500}, OneOffDefault: ""},
@@ -351,9 +357,10 @@ func TestGeneratedMigrationsCompileAndReplay(t *testing.T) {
 	q := &answers{
 		renames: map[string]bool{"catalog.Product.body->content": true},
 		defaults: map[string]any{
-			"add catalog.Product.quantity": int64(0),
-			"add catalog.Product.seen_at":  migrate.TimestampNow,
-			"alter catalog.Product.note":   "",
+			"add catalog.Product.quantity":  int64(0),
+			"add catalog.Product.seen_at":   migrate.TimestampNow,
+			"add catalog.Product.listed_on": migrate.TimestampNow,
+			"alter catalog.Product.note":    "",
 		},
 	}
 	a = &migrate.Autodetector{Graph: chainOf(t, first...), Models: target, Apps: []string{"catalog"}, Questioner: q}
@@ -374,6 +381,18 @@ func TestGeneratedMigrationsCompileAndReplay(t *testing.T) {
 	}
 	if wantDump := dumpState(all, want); got != wantDump {
 		t.Errorf("the compiled migrations rebuild different models:\n got %s\nwant %s", got, wantDump)
+	}
+	written, err := os.ReadFile(filepath.Join(pkgDir, second[0].Name+".go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`Field: migrate.Field{Name: "listed_on", Type: migrate.Date}, OneOffDefault: "now"}`,
+		`Field: migrate.Field{Name: "opens_on", Type: migrate.Date, Default: "2026-01-01"}}`,
+	} {
+		if !strings.Contains(string(written), want) {
+			t.Errorf("%s lacks %s:\n%s", second[0].Name, want, written)
+		}
 	}
 	for _, name := range []string{"0001_initial.go", second[0].Name + ".go"} {
 		src, err := os.ReadFile(filepath.Join(pkgDir, name))

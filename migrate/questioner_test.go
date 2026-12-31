@@ -137,6 +137,10 @@ func TestParseOneOffDefault(t *testing.T) {
 		{migrate.Field{Type: migrate.Timestamp}, "now", migrate.TimestampNow, ""},
 		{migrate.Field{Type: migrate.Timestamp}, "2026-01-02T15:04:05Z", "2026-01-02T15:04:05Z", ""},
 		{migrate.Field{Type: migrate.Timestamp}, "tomorrow", nil, "not now or a time"},
+		{migrate.Field{Type: migrate.Date}, "now", migrate.TimestampNow, ""},
+		{migrate.Field{Type: migrate.Date}, "2026-01-02", "2026-01-02", ""},
+		{migrate.Field{Type: migrate.Date}, "2026-02-30", nil, "not now or a date such as 2026-01-02"},
+		{migrate.Field{Type: migrate.Date}, `"2026-01-02"`, nil, "not now or a date"},
 	}
 	for _, tt := range tests {
 		got, err := migrate.ParseOneOffDefault(tt.field, tt.input)

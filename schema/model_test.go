@@ -252,3 +252,51 @@ func TestFieldNamesAreSorted(t *testing.T) {
 		t.Errorf("FieldNames() = %v, want %v", got, want)
 	}
 }
+
+// Event has every kind of date field.
+type Event struct {
+	painless.Model
+	On    painless.Date
+	Ends  *painless.Date
+	Opens painless.Date `painless:"default=2026-01-01"`
+	Added painless.Date `painless:"auto_now_add"`
+	Seen  painless.Date `painless:"auto_now"`
+}
+
+func TestDateFieldsMapToDateColumns(t *testing.T) {
+	r, err := schema.Build(schema.AppSpec{Label: "catalog", Models: []any{Event{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := model(t, r, Event{})
+	for _, tc := range []struct {
+		name                      string
+		null, autoNow, autoNowAdd bool
+		def                       any
+	}{
+		{name: "on"},
+		{name: "ends", null: true},
+		{name: "opens", def: painless.Date{Year: 2026, Month: time.January, Day: 1}},
+		{name: "added", autoNowAdd: true},
+		{name: "seen", autoNow: true},
+	} {
+		f := m.Field(tc.name)
+		if f.Type != schema.TypeDate || f.ColumnType() != "date" || f.Null != tc.null || f.Default != tc.def ||
+			f.AutoNow != tc.autoNow || f.AutoNowAdd != tc.autoNowAdd {
+			t.Errorf("%s: type %s, column %s, null %v, default %#v, auto_now %v, auto_now_add %v; want %+v",
+				tc.name, f.Type, f.ColumnType(), f.Null, f.Default, f.AutoNow, f.AutoNowAdd, tc)
+		}
+	}
+}
+
+type BadDate struct {
+	painless.Model
+	Soon painless.Date `painless:"default=soon"`
+	Feb  painless.Date `painless:"default=2026-02-30"`
+}
+
+func TestDateDefaultMustBeADate(t *testing.T) {
+	expectExactly(t, problems(t, app("catalog", BadDate{})),
+		"catalog.BadDate.soon: default=soon is not a valid date such as 2026-01-02",
+		"catalog.BadDate.feb: default=2026-02-30 is not a valid date such as 2026-01-02")
+}

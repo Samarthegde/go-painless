@@ -26,6 +26,7 @@ const (
 	Real       = schema.TypeReal       // real
 	Boolean    = schema.TypeBoolean    // boolean
 	Timestamp  = schema.TypeTimestamp  // timestamptz
+	Date       = schema.TypeDate       // date
 	ForeignKey = schema.TypeForeignKey // a bigint column with a foreign key constraint
 	ManyToMany = schema.TypeManyToMany // a join table
 )

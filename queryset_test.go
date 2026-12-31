@@ -31,6 +31,56 @@ func TestOrdering(t *testing.T) {
 	}
 }
 
+func TestOrdered(t *testing.T) {
+	t.Cleanup(func() { registry.Store(nil) })
+	if err := Setup(catalogApp()); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		got  bool
+		want bool
+	}{
+		{"Meta ordering", Objects[Product](nil).Filter("price__gt", 1).Ordered(), true},
+		{"no Meta ordering", Objects[Tag](nil).Ordered(), false},
+		{"OrderBy with fields", Objects[Tag](nil).OrderBy("-name").Ordered(), true},
+		{"OrderBy() clears Meta ordering", Objects[Product](nil).OrderBy().Ordered(), false},
+		{"OrderBy() then OrderBy with fields", Objects[Product](nil).OrderBy().OrderBy("price").Ordered(), true},
+		{"unregistered model", Objects[time.Time](nil).Ordered(), false},
+	}
+	for _, tt := range tests {
+		if tt.got != tt.want {
+			t.Errorf("%s: Ordered() = %v; want %v", tt.name, tt.got, tt.want)
+		}
+	}
+}
+
+func TestOrderedBy(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		qs       *QuerySet[Product]
+		fields   []string
+		explicit bool
+	}{
+		{"Meta ordering only", Objects[Product](nil).Filter("price__gt", 1), nil, false},
+		{"OrderBy", Objects[Product](nil).OrderBy("-price", "title"), []string{"-price", "title"}, true},
+		{"OrderBy()", Objects[Product](nil).OrderBy(), []string{}, true},
+		{"the last OrderBy", Objects[Product](nil).OrderBy("title").OrderBy("price"), []string{"price"}, true},
+	} {
+		fields, explicit := tc.qs.OrderedBy()
+		if !slices.Equal(fields, tc.fields) || explicit != tc.explicit || (fields == nil) != (tc.fields == nil) {
+			t.Errorf("%s: OrderedBy() = %q, %v; want %q, %v", tc.name, fields, explicit, tc.fields, tc.explicit)
+		}
+	}
+	// The fields returned are a copy.
+	qs := Objects[Product](nil).OrderBy("title")
+	fields, _ := qs.OrderedBy()
+	fields[0] = "price"
+	if again, _ := qs.OrderedBy(); again[0] != "title" {
+		t.Errorf("changing OrderedBy's result changed the QuerySet: %q", again)
+	}
+}
+
 func TestReusingABaseQuerySet(t *testing.T) {
 	db := testDB(t)
 	seed(t, db)

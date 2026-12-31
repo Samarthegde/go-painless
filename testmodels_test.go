@@ -63,8 +63,19 @@ type Bundle struct {
 	Tags ManyToMany[Tag]
 }
 
+// Event has every kind of date field.
+type Event struct {
+	Model
+	Name     string `painless:"max_length=50"`
+	ListedOn Date
+	Ends     *Date
+	Opens    Date `painless:"default=2026-01-01"`
+	AddedOn  Date `painless:"auto_now_add"`
+	SeenOn   Date `painless:"auto_now"`
+}
+
 func catalogApp() AppConfig {
-	return App("catalog", Category{}, Tag{}, Product{}, Review{}, Bundle{})
+	return App("catalog", Category{}, Tag{}, Product{}, Review{}, Bundle{}, Event{})
 }
 
 var schemaCount atomic.Int64

@@ -205,7 +205,7 @@ func sliceItems(f *schema.Field, lookup string, v any) ([]any, error) {
 }
 
 // columnValue converts a Go value given for field f to what its column
-// takes: string, int64, float64, bool or time.Time (in UTC), or nil for
+// takes: string, int64, float64, bool, time.Time (in UTC) or Date, or nil for
 // NULL. A foreign key also takes a saved instance of the model it points to
 // or a ForeignKey to that model; see foreignKeyValue.
 func columnValue(f *schema.Field, v any) (any, error) {
@@ -250,6 +250,10 @@ func columnValue(f *schema.Field, v any) (any, error) {
 	case schema.TypeTimestamp:
 		if t, ok := rv.Interface().(time.Time); ok {
 			return t.UTC(), nil
+		}
+	case schema.TypeDate:
+		if d, ok := rv.Interface().(Date); ok && d.IsValid() {
+			return d, nil
 		}
 	}
 	return nil, fmt.Errorf("painless: Field '%s' expected %s but got %s", f.Name, expectedValue(f.Type), describe(v))
@@ -326,6 +330,8 @@ func expectedValue(t schema.FieldType) string {
 		return "true or false"
 	case schema.TypeTimestamp:
 		return "a time.Time"
+	case schema.TypeDate:
+		return "a valid painless.Date"
 	default:
 		return string(t)
 	}
@@ -335,6 +341,9 @@ func expectedValue(t schema.FieldType) string {
 func describe(v any) string {
 	if v == nil {
 		return "nil"
+	}
+	if d, ok := v.(Date); ok {
+		return d.String() + " (painless.Date)"
 	}
 	return fmt.Sprintf("%#v (%T)", v, v)
 }

@@ -295,8 +295,8 @@ func applyOption(f *Field, o Option) string {
 		}
 		f.Type = TypeText
 	case "auto_now", "auto_now_add":
-		if f.Type != TypeTimestamp {
-			return o.Key + " is only for time.Time fields"
+		if f.Type != TypeTimestamp && f.Type != TypeDate {
+			return o.Key + " is only for time.Time and painless.Date fields"
 		}
 		f.AutoNow = f.AutoNow || o.Key == "auto_now"
 		f.AutoNowAdd = f.AutoNowAdd || o.Key == "auto_now_add"

@@ -67,10 +67,14 @@ func Save[T any](ctx context.Context, db DB, obj *T) error {
 		}
 		fv := v.FieldByIndex(f.Index)
 		if f.AutoNow || f.AutoNowAdd && insert {
-			setTime(fv, t)
+			setTime(f, fv, t)
+		}
+		stored := storedValue(f, fv)
+		if d, ok := stored.(Date); ok && !d.IsValid() {
+			return fmt.Errorf("painless: %s.%s is %s, which is not a valid date; set it, or make the field a *painless.Date to store NULL", m.Label(), f.Name, d)
 		}
 		columns = append(columns, quote(f.Column))
-		params = append(params, b.arg(storedValue(f, fv)))
+		params = append(params, b.arg(stored))
 	}
 	if insert {
 		values := " (" + strings.Join(columns, ", ") + ") VALUES (" + strings.Join(params, ", ") + ")"
@@ -123,17 +127,24 @@ func update(ctx context.Context, db DB, m *schema.ModelInfo, columns, params []s
 	return tag.RowsAffected() > 0, nil
 }
 
-// setTime sets a time.Time or *time.Time field.
-func setTime(fv reflect.Value, t time.Time) {
+// setTime sets an auto_now or auto_now_add field to t, or to t's date for a
+// Date field.
+func setTime(f *schema.Field, fv reflect.Value, t time.Time) {
+	v := reflect.ValueOf(t)
+	if f.Type == schema.TypeDate {
+		v = reflect.ValueOf(DateOf(t))
+	}
 	if fv.Kind() == reflect.Pointer {
-		fv.Set(reflect.ValueOf(&t))
+		p := reflect.New(v.Type())
+		p.Elem().Set(v)
+		fv.Set(p)
 		return
 	}
-	fv.Set(reflect.ValueOf(t))
+	fv.Set(v)
 }
 
 // storedValue is what field f, held in fv, is written to its column as: a
-// plain string, int64, float64, bool or UTC time, or nil for NULL. A
+// plain string, int64, float64, bool, UTC time or Date, or nil for NULL. A
 // ForeignKey writes its ID, with 0 meaning NULL when the key is nullable.
 func storedValue(f *schema.Field, fv reflect.Value) any {
 	if f.Type == schema.TypeForeignKey {
