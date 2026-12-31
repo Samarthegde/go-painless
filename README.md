@@ -24,6 +24,23 @@ Tables and columns follow Django's naming (`catalog_product`, `category_id`,
 `catalog_product_tags`), migrations are reviewable files written by `makemigrations`, and
 `migrate` applies or rolls them back.
 
+And if you know Django REST framework, the `rest` package serves those models as a JSON API with
+DRF's serializers, viewsets and routers, and DRF's URLs, status codes and messages:
+
+```go
+type ProductViewSet struct {
+    rest.ModelViewSet[catalog.Product] `search_fields:"title" ordering_fields:"price"`
+    SerializerClass ProductSerializer
+}
+
+func URLs(router *rest.Router) {
+    router.Register("products", &ProductViewSet{})
+}
+```
+
+With the app included under `api/` in the project's `urls.go`, `go run ./cmd/manage runserver`
+serves `GET /api/products/?search=lamp&ordering=-price`.
+
 **Status: v0.x.** The API and the migration file format may change before v1. It supports
 Postgres only.
 
@@ -46,8 +63,8 @@ mkdir shop && cd shop
 go mod init shop
 ```
 
-If you are working from a local checkout of go-painless rather than the published module, point
-the module at it:
+`go mod tidy` in step 4 fetches go-painless from GitHub. To work against a local checkout of
+go-painless instead, such as when changing go-painless itself, point the module at it:
 
 ```sh
 go mod edit -replace github.com/Samarthegde/go-painless=/path/to/go-painless
@@ -213,9 +230,15 @@ Dune (Books): 9.99
 Run it a second time and `Save` returns an `*painless.IntegrityError` naming the `name` field,
 because category names are unique: the same error Django raises.
 
-**8. Change a model and repeat.** Add a field, say `Note *string \`painless:"max_length=500"\``
-(a pointer means nullable), then run `makemigrations` and `migrate` again. `makemigrations`
-writes `0002_product_note.go`.
+**8. Change a model and repeat.** Add a field to `Product`, say
+``Note *string `painless:"max_length=500"` `` (a pointer means nullable), then run
+`makemigrations` and `migrate` again:
+
+```
+Migrations for 'catalog':
+  catalog/migrations/0002_product_note.go
+    - Add field note to product
+```
 
 ## API quick start
 
@@ -762,13 +785,31 @@ And in `rest`, compared with DRF:
   writable declared fields, `SerializerMethodField`, `CursorPagination`, SearchFilter's `^`,
   `=`, `@` and `$` prefixes, and lookups across relations in filters.
 
+## Documentation
+
+- **This README** is the guide: both quick starts, the example shop, the Django and DRF
+  mapping tables, and what works differently.
+- **The API reference** is the Go doc comments: run `go doc ./rest` or `go doc .` in a checkout,
+  or read them on [pkg.go.dev](https://pkg.go.dev/github.com/Samarthegde/go-painless), which
+  also shows the runnable examples, such as the one for `rest.Serializer`.
+- **[`examples/shop`](examples/shop)** is a complete project to read and run.
+- **[`docs/adr/`](docs/adr)** records why each lasting decision was made, such as building the
+  API on `net/http` or raising errors from hooks.
+- **[`specs/`](specs)** holds each feature's spec: its requirements, test plan and tasks.
+
 ## Development
 
 ```sh
-go test ./...
-go vet ./... && test -z "$(gofmt -l .)"
+go test ./...                                    # every test; database tests start Docker
+go vet ./... && test -z "$(gofmt -l .)"          # the quality check
+go test ./examples/...                           # the example shop's smoke tests
+go run ./examples/shop/cmd/manage makemigrations --check   # fails if the example's migrations are stale
 ```
 
 Database tests use the Postgres at `PAINLESS_TEST_POSTGRES` if it is set (a URL of a role that
 may create databases), or else start a throwaway `postgres:18` container with the `docker`
 command. Without either, they skip with a message.
+
+[`AGENTS.md`](AGENTS.md) describes the layout and the conventions: Django and DRF parity, SQL
+safety, and how tests are written. A new feature starts as a spec in `specs/`, and a lasting
+decision gets a record in `docs/adr/`.
