@@ -30,9 +30,16 @@ var schemaCount atomic.Int64
 // makemigrations would write it.
 func testDB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
+	return migratedDB(t, initialMigrations(t))
+}
+
+// migratedDB returns a pool on a fresh Postgres schema of the test's own,
+// whose tables were made by running migrations.
+func migratedDB(t *testing.T, migrations *migrate.Registry) *pgxpool.Pool {
+	t.Helper()
 	ctx := context.Background()
 	u := schemaURL(t, fmt.Sprintf("rest_test_%d", schemaCount.Add(1)))
-	g, err := initialMigrations(t).Graph()
+	g, err := migrations.Graph()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,11 +65,17 @@ func testDB(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
-// initialMigrations returns the test app's initial migration, made by the
-// autodetector from the test models.
+// initialMigrations returns the test app's initial migration.
 func initialMigrations(t *testing.T) *migrate.Registry {
 	t.Helper()
-	reg, err := schema.Build(schema.AppSpec{Label: testApp, Models: testModels()})
+	return appMigrations(t, testApp, testModels()...)
+}
+
+// appMigrations returns an app's initial migration, made by the autodetector
+// from its models.
+func appMigrations(t *testing.T, label string, models ...any) *migrate.Registry {
+	t.Helper()
+	reg, err := schema.Build(schema.AppSpec{Label: label, Models: models})
 	if err != nil {
 		t.Fatal(err)
 	}
