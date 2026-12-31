@@ -381,7 +381,7 @@ func TestStateErrors(t *testing.T) {
 		want string
 	}{
 		{migrate.AddField{Model: "Nope", Field: migrate.Field{Name: "x", Type: migrate.BigInt}},
-			"shop.0002_bad: operation 1 (Add field x to Nope): model shop.Nope does not exist at this point in the migrations"},
+			"shop.0002_bad: operation 1 (Add field x to nope): model shop.Nope does not exist at this point in the migrations"},
 		{migrate.AddField{Model: "Item", Field: migrate.Field{Name: "title", Type: migrate.BigInt}},
 			"shop.Item already has a field title"},
 		{migrate.AddField{Model: "Item", Field: migrate.Field{Name: "other", Type: migrate.BigInt, Column: "legacy_code"}},

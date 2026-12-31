@@ -47,7 +47,7 @@ const (
 // this package, such as CreateModel and AddField.
 type Operation interface {
 	// Describe says what the operation does, such as "Add field title to
-	// Product".
+	// product".
 	Describe() string
 	// apply makes the operation's change to the state of app's models. On
 	// error s may be partly changed, and the caller discards it.
@@ -164,25 +164,37 @@ type RunGo struct {
 	ReverseCode func(ctx context.Context, tx pgx.Tx) error
 }
 
+// Descriptions match the ones Django prints for the migrations it generates.
+// Its autodetector gives CreateModel, DeleteModel and RenameModel the model's
+// name as written, and every other operation the lowercased name.
+
 func (o CreateModel) Describe() string { return "Create model " + o.Name }
 func (o DeleteModel) Describe() string { return "Delete model " + o.Name }
 func (o RenameModel) Describe() string { return "Rename model " + o.OldName + " to " + o.NewName }
 func (o AlterModelTable) Describe() string {
-	return fmt.Sprintf("Rename table for %s to %s", o.Name, orDefault(o.Table))
+	return fmt.Sprintf("Rename table for %s to %s", strings.ToLower(o.Name), orDefault(o.Table))
 }
-func (o AddField) Describe() string    { return "Add field " + o.Field.Name + " to " + o.Model }
-func (o RemoveField) Describe() string { return "Remove field " + o.Name + " from " + o.Model }
-func (o AlterField) Describe() string  { return "Alter field " + o.Field.Name + " on " + o.Model }
+func (o AddField) Describe() string {
+	return "Add field " + o.Field.Name + " to " + strings.ToLower(o.Model)
+}
+func (o RemoveField) Describe() string {
+	return "Remove field " + o.Name + " from " + strings.ToLower(o.Model)
+}
+func (o AlterField) Describe() string {
+	return "Alter field " + o.Field.Name + " on " + strings.ToLower(o.Model)
+}
 func (o RenameField) Describe() string {
-	return "Rename field " + o.OldName + " on " + o.Model + " to " + o.NewName
+	return "Rename field " + o.OldName + " on " + strings.ToLower(o.Model) + " to " + o.NewName
 }
 func (o AddIndex) Describe() string {
 	return fmt.Sprintf("Create index %s on field(s) %s of model %s",
-		o.Index.Name, strings.Join(o.Index.Fields, ", "), o.Model)
+		o.Index.Name, strings.Join(o.Index.Fields, ", "), strings.ToLower(o.Model))
 }
-func (o RemoveIndex) Describe() string { return "Remove index " + o.Name + " from " + o.Model }
+func (o RemoveIndex) Describe() string {
+	return "Remove index " + o.Name + " from " + strings.ToLower(o.Model)
+}
 func (o AlterUniqueTogether) Describe() string {
-	return fmt.Sprintf("Alter unique_together for %s (%d constraint(s))", o.Model, len(o.UniqueTogether))
+	return fmt.Sprintf("Alter unique_together for %s (%d constraint(s))", strings.ToLower(o.Model), len(o.UniqueTogether))
 }
 func (o RunSQL) Describe() string { return "Raw SQL operation" }
 func (o RunGo) Describe() string  { return "Raw Go operation" }

@@ -344,7 +344,7 @@ func TestManageCommandsOnDateFields(t *testing.T) {
 	timestamps.Register("catalog", initial)
 	m = newManager(t, timestamps, "", "", catalogApp())
 	code, out, errOut = runManager(m, "makemigrations", "--dry-run", "catalog")
-	if code != 0 || !strings.Contains(out, "0002_alter_event_listed_on.go\n    - Alter field listed_on on Event\n") {
+	if code != 0 || !strings.Contains(out, "0002_alter_event_listed_on.go\n    - Alter field listed_on on event\n") {
 		t.Errorf("makemigrations after time.Time became painless.Date: status %d, stdout %q, stderr %q", code, out, errOut)
 	}
 }
@@ -354,7 +354,7 @@ func TestSqlmigrate(t *testing.T) {
 	code, out, errOut := runManager(m, "sqlmigrate", "library", "0002")
 	want := `BEGIN;
 --
--- Add field note to Author
+-- Add field note to author
 --
 ALTER TABLE "library_author" ADD COLUMN "note" text NULL;
 --
@@ -453,7 +453,7 @@ func TestMigrateAndShowmigrations(t *testing.T) {
 		"Running migrations:\n  Applying library.0001_initial... OK\n")
 	check([]string{"showmigrations", "library"}, 0, "library\n [X] 0001_initial\n [ ] 0002_note\n")
 	check([]string{"migrate", "--plan"}, 0, "Planned operations:\nlibrary.0002_note\n"+
-		"    Add field note to Author\n    Raw SQL operation\n    Raw Go operation\n")
+		"    Add field note to author\n    Raw SQL operation\n    Raw Go operation\n")
 	check([]string{"migrate"}, 0, "Operations to perform:\n  Apply all migrations: library\n"+
 		"Running migrations:\n  Applying library.0002_note... OK\n")
 	check([]string{"migrate"}, 0, "Operations to perform:\n  Apply all migrations: library\n"+

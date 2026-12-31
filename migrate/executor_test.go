@@ -352,7 +352,7 @@ catalog.0001_initial
 catalog.0002_product
     Create model Product
 catalog.0003_note
-    Add field note to Product
+    Add field note to product
 `)
 	if got := snapshot(t, conn); got != "" {
 		t.Errorf("--plan changed the database:\n%s", got)
@@ -363,7 +363,7 @@ catalog.0003_note
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkOutput(t, out, "Planned operations:\ncatalog.0003_note\n    Undo Add field note to Product\n")
+	checkOutput(t, out, "Planned operations:\ncatalog.0003_note\n    Undo Add field note to product\n")
 	out, err = migrateTo(t, conn, g, "", "", true)
 	if err != nil {
 		t.Fatal(err)
