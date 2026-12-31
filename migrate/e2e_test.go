@@ -256,7 +256,7 @@ func TestEndToEnd(t *testing.T) {
 	out = p.mustManage("n\n\"untitled\"\n0\n", "makemigrations", "--dry-run")
 	checkContains(t, "makemigrations --dry-run answering n", out,
 		"Was product.name renamed to product.title? [y/N] ",
-		"    - Remove field name from Product\n", "    - Add field title to Product\n")
+		"    - Remove field name from product\n", "    - Add field title to product\n")
 	if p.exists(file0002) {
 		t.Fatal("--dry-run wrote a migration")
 	}
@@ -265,7 +265,7 @@ func TestEndToEnd(t *testing.T) {
 		"Was product.name renamed to product.title? [y/N] ",
 		"It is impossible to add a non-nullable field 'quantity' to product without specifying a default.",
 		"Migrations for 'catalog':\n  "+file0002+"\n",
-		"    - Rename field name on Product to title\n")
+		"    - Rename field name on product to title\n")
 	p.checkFile(file0002, "0002_auto.go.txt")
 
 	// A hand-edited migration still replays, and the next makemigrations is
@@ -311,8 +311,8 @@ func TestEndToEnd(t *testing.T) {
 
 	before := records(t, conn)
 	out = p.mustManage("", "migrate", "--plan")
-	want = "Planned operations:\ncatalog.0003_x\n    Rename model Item to Box\n    Remove index product_price_idx from Product\n" +
-		"    Remove field tags from Product\n    Add field author to Product\n    Delete model Tag\n"
+	want = "Planned operations:\ncatalog.0003_x\n    Rename model Item to Box\n    Remove index product_price_idx from product\n" +
+		"    Remove field tags from product\n    Add field author to product\n    Delete model Tag\n"
 	if out != want {
 		t.Errorf("migrate --plan:\n%s\nwant:\n%s", out, want)
 	}
@@ -353,7 +353,7 @@ func TestEndToEnd(t *testing.T) {
 	// sqlmigrate prints the SQL migrate runs: running its output by hand
 	// gives the same schema, forwards and backwards.
 	sql := p.mustManage("", "sqlmigrate", "catalog", "0002")
-	if !strings.HasPrefix(sql, "BEGIN;\n--\n-- Rename table for Tag to catalog_tags\n--\nALTER TABLE \"catalog_tag\" RENAME TO \"catalog_tags\";\n") ||
+	if !strings.HasPrefix(sql, "BEGIN;\n--\n-- Rename table for tag to catalog_tags\n--\nALTER TABLE \"catalog_tag\" RENAME TO \"catalog_tags\";\n") ||
 		!strings.HasSuffix(sql, "--\n-- Raw SQL operation\n--\nUPDATE catalog_product SET body = 'edited';\nCOMMIT;\n") {
 		t.Errorf("sqlmigrate catalog 0002:\n%s", sql)
 	}
